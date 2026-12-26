@@ -1,6 +1,6 @@
 // Service worker: guarda o app no aparelho para funcionar sem internet.
 // Ao publicar uma nova versão, aumente o número em CACHE.
-const CACHE = 'palco-v1.1.0';
+const CACHE = 'palco-v1.1.1';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest',
   './css/app.css',
