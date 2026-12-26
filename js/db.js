@@ -1,6 +1,6 @@
 // Armazenamento local (IndexedDB): músicas, arquivos de áudio, repertórios e ajustes.
 const DB_NAME = 'palco-db';
-const DB_VER = 1;
+const DB_VER = 2;
 let dbp = null;
 
 function open() {
@@ -13,6 +13,8 @@ function open() {
       if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('setlists')) db.createObjectStore('setlists', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'key' });
+      // áudio já decodificado (PCM 16 bits) para abrir as músicas na hora
+      if (!db.objectStoreNames.contains('pcm')) db.createObjectStore('pcm', { keyPath: 'id' });
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -37,6 +39,7 @@ export const db = {
   get: (store, id) => tx(store, 'readonly', s => s.get(id)),
   all: (store) => tx(store, 'readonly', s => s.getAll()),
   put: (store, obj) => tx(store, 'readwrite', s => s.put(obj)),
+  keys: (store) => tx(store, 'readonly', s => s.getAllKeys()),
   del: (store, id) => tx(store, 'readwrite', s => s.delete(id)),
   clear: (store) => tx(store, 'readwrite', s => s.clear()),
   async getKV(key, def) { const r = await this.get('kv', key); return r ? r.value : def; },

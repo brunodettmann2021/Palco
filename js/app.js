@@ -2,7 +2,7 @@
 import { APP_NAME, APP_VERSION } from './config.js';
 import { S, engine, h, $, $$, toast, busy, modal, confirmDlg, promptDlg, choiceDlg, pickFiles, panLabel, setWake, DEFAULT_SETTINGS, DEFAULT_KEYMAP, ACTION_LABELS } from './ui.js';
 import { db } from './db.js';
-import { refreshLists, createSong, loadSong, deleteSong, saveSong } from './songs.js';
+import { refreshLists, createSong, loadSong, deleteSong, saveSong, storeFile, newTrack } from './songs.js';
 import { expandFiles, trackNames, guessTitle, DEFAULT_PRESET } from './importer.js';
 import { buildDemo } from './demo.js';
 import { exportBackup, importBackup, downloadBlob } from './backup.js';
@@ -55,6 +55,7 @@ function renderLibrary() {
       btn(h('span', h('b', '+ Playback inteiro'), h('small', 'um áudio por música')), () => importFlow('single'), 'imp'),
       btn(h('span', h('b', '+ Pasta'), h('small', 'pasta com as pistas')), () => importFlow('dir'), 'imp'),
       btn(h('span', h('b', '♪ Música demo'), h('small', 'sintetizada, para testar')), createDemo, 'imp'),
+      btn(h('span', h('b', '✦ Separar por IA'), h('small', 'MP3 → click, bateria+baixo, voz, violão, resto')), aiImportFlow, 'imp'),
       btn(h('span', h('b', '☁ GitHub'), h('small', 'baixar / enviar músicas')), cloudDialog, 'imp')),
     cloudBanner, search, list);
   refreshCloudBanner();
@@ -76,11 +77,13 @@ async function songMenu(s) {
     { label: 'Abrir', value: 'open', cls: 'primary' },
     { label: 'Adicionar a um repertório', value: 'set' },
     { label: 'Exportar (.zip)', value: 'exp' },
+    { label: '✦ Separar pistas por IA', value: 'ai' },
     { label: '☁ Enviar para o GitHub', value: 'gh' },
     { label: 'Excluir', value: 'del', cls: 'danger' }]);
   if (v === 'open') openSong(s.id);
   if (v === 'exp') exportSongs([s.id], s.title);
   if (v === 'gh') cloudPush([s.id]);
+  if (v === 'ai') aiSplitSong(s);
   if (v === 'set') {
     if (!S.setlists.length) { toast('Crie um repertório primeiro (aba Repertórios).'); return; }
     const id = await choiceDlg('Adicionar a…', null, S.setlists.map(x => ({ label: x.name, value: x.id })));
@@ -190,6 +193,64 @@ export async function exportSongs(ids, name) {
   } catch (e) { busy(null); toast('Erro no backup: ' + e.message, 5000); }
 }
 
+
+
+// ---------------- separação por IA ----------------
+function aiInfo() {
+  return [h('p', 'A IA separa a música em: ', h('b', 'Click'), ' (gerado pelo BPM), ', h('b', 'Bateria e Baixo'), ', ', h('b', 'Voz'), ', ', h('b', 'Violão/Guitarra'), ' e ', h('b', 'Outros'), ' (teclado, cordas, sanfona, efeitos).'),
+    h('p.hint', 'Roda tudo neste aparelho, sem enviar a música para ninguém. Na primeira vez baixa o modelo (124 MB) e guarda. Leva alguns minutos por música: bem mais rápido no PC (Chrome) do que no celular. Depois é só enviar pro GitHub e tocar no celular.')];
+}
+async function aiImportFlow() {
+  const f = await pickFiles({ accept: 'audio/*,.mp3,.wav,.m4a,.ogg,.flac' });
+  if (!f[0]) return;
+  const res = await modal('Separar por IA', (close) => {
+    const title = h('input', { value: guessTitle([f[0].name]) }), artist = h('input', { placeholder: 'opcional' });
+    const bpm = h('input', { type: 'number', placeholder: 'automático', inputMode: 'numeric' });
+    return [...aiInfo(),
+      h('div.grid2', h('label.field', h('span', 'Título'), title), h('label.field', h('span', 'Artista'), artist),
+        h('label.field', h('span', 'BPM do click (deixe vazio para detectar)'), bpm)),
+      h('div.row-end', btn('Cancelar', () => close(null)), btn('Separar', () => close({ title: title.value.trim() || 'Nova música', artist: artist.value.trim(), bpm: +bpm.value || 0 }), 'primary'))];
+  });
+  if (!res) return;
+  let out;
+  try { out = await (await import('./separar.js')).separateBlob(f[0], { bpm: res.bpm }); }
+  catch (e) { toast('Erro: ' + e.message, 6000); return; }
+  if (!out) return;
+  busy('Gravando as pistas…');
+  try {
+    const song = await createSong({ title: res.title, artist: res.artist, bpm: out.bpm ? Math.round(out.bpm) : 0, beats: 4,
+      audio: out.files.map(x => ({ name: x.name, blob: x.blob })), names: out.files.map(x => x.track), applyPreset: true });
+    await refreshLists(); busy(null);
+    await openSong(song.id);
+    toast(`Pronto! ${out.files.length} pistas${out.bpm ? ' · click em ' + out.bpm + ' BPM' : ''}. Confira o click e ajuste no mixer.`, 5000);
+  } catch (e) { busy(null); toast('Erro: ' + e.message, 5000); }
+}
+async function aiSplitSong(s) {
+  const src = (s.tracks || []).find(t => !t.mute) || (s.tracks || [])[0];
+  if (!src) { toast('Esta música não tem áudio.'); return; }
+  const fileRec = await db.get('files', src.fileId);
+  if (!fileRec) { toast('Áudio não encontrado neste aparelho.'); return; }
+  const ok = await modal('Separar “' + s.title + '” por IA', (close) => [...aiInfo(),
+    h('p.hint', 'Vai separar a pista “' + src.name + '”. As pistas atuais ficam na música, mas no mudo.'),
+    h('div.row-end', btn('Cancelar', () => close(false)), btn('Separar', () => close(true), 'primary'))]);
+  if (!ok) return;
+  let out;
+  try { out = await (await import('./separar.js')).separateBlob(fileRec.blob, { bpm: s.bpm || 0, beats: s.beats || 4 }); }
+  catch (e) { toast('Erro: ' + e.message, 6000); return; }
+  if (!out) return;
+  busy('Gravando as pistas…');
+  try {
+    const song = await db.get('songs', s.id);
+    song.tracks.forEach(t => { t.mute = true; t.solo = false; });
+    const added = [];
+    for (const x of out.files) { const fid = await storeFile(x.name, x.blob); const t = newTrack(x.track, fid); song.tracks.push(t); added.push(t); }
+    if (S.settings.preset && S.settings.preset.apply) { const { applyPreset } = await import('./importer.js'); applyPreset(added, S.settings.preset); }
+    if (!song.bpm && out.bpm) song.bpm = Math.round(out.bpm);
+    await saveSong(song); await refreshLists(); busy(null);
+    await openSong(song.id);
+    toast(`Pronto! ${out.files.length} pistas novas${out.bpm ? ' · click em ' + out.bpm + ' BPM' : ''}.`, 5000);
+  } catch (e) { busy(null); toast('Erro: ' + e.message, 5000); }
+}
 
 // ---------------- GitHub (nuvem) ----------------
 let cloudState = null, cloudChecking = null;
@@ -337,9 +398,9 @@ function renderSettings() {
     h('section.box', h('h3', 'Instalar'),
       S.installEvt ? btn('Instalar o app neste aparelho', async () => { S.installEvt.prompt(); S.installEvt = null; renderSettings(); }, 'primary')
         : h('p.hint', 'No Android: Chrome → menu ⋮ → “Instalar app” (ou “Adicionar à tela inicial”). Depois de instalado, funciona sem internet.')),
-    h('section.box', h('h3', 'Próxima versão'),
-      h('p.hint', 'Separar um MP3 em pistas por IA (Demucs) ainda não está incluído — ficou para uma próxima versão, carregando o modelo só quando pedido.')),
-    h('p.muted.center', `${APP_NAME} v${APP_VERSION} · SoundTouchJS (LGPL-2.1) · fflate (MIT)`)
+    h('section.box', h('h3', 'Separação por IA'),
+      h('p.hint', 'Em Músicas → “✦ Separar por IA” (ou ⋮ numa música → “Separar pistas por IA”). Modelo HTDemucs 6 fontes (Meta, licença MIT), rodando neste aparelho.')),
+    h('p.muted.center', `${APP_NAME} v${APP_VERSION} · SoundTouchJS (LGPL-2.1) · fflate (MIT) · PDF.js (Apache-2.0) · LAME (LGPL) · HTDemucs (MIT)`)
   );
 }
 
@@ -349,7 +410,7 @@ function ghSection() {
   const setC = (k, v) => { S.settings.github = Object.assign({}, cloud.getCfg(), { [k]: v }); saveSettingsSoon(); };
   const owner = h('input', { value: c.owner, placeholder: 'seu usuário do GitHub', autocapitalize: 'off', onchange: () => setC('owner', owner.value.trim()) });
   const repo = h('input', { value: c.repo, autocapitalize: 'off', onchange: () => setC('repo', repo.value.trim()) });
-  const tok = h('input', { type: 'password', placeholder: 'cole aqui o token (ghp_…)', autocomplete: 'off', autocapitalize: 'off' });
+  const tok = h('input', { type: 'password', placeholder: 'cole aqui o token (ghp_… ou github_pat_…)', autocomplete: 'off', autocapitalize: 'off' });
   const tokState = h('span.muted', '');
   cloud.getToken().then(t => { tokState.textContent = t ? 'Token salvo neste aparelho ✓' : 'Sem token: dá para baixar, mas não para enviar.'; });
   tok.addEventListener('change', async () => { await cloud.setToken(tok.value); tok.value = ''; tokState.textContent = 'Token salvo neste aparelho ✓'; });
@@ -409,7 +470,7 @@ async function importBackupFlow() {
 async function wipeAll() {
   if (!await confirmDlg('Apagar TODAS as músicas, áudios, repertórios e ajustes deste aparelho? Não dá para desfazer. Faça um backup antes.', 'Apagar tudo', true)) return;
   engine.unload(); S.song = null; S.setlistCtx = null;
-  for (const st of ['songs', 'files', 'setlists', 'kv']) await db.clear(st);
+  for (const st of ['songs', 'files', 'setlists', 'kv', 'pcm']) await db.clear(st);
   await loadSettings(); await refreshLists();
   toast('Tudo apagado.');
   renderSettings();

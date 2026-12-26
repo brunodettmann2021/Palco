@@ -25,14 +25,27 @@ function pieces(r, semis, flats) {
   const pts = Array.from(cuts).filter(x => x >= lead || x === 0).sort((a, b) => a - b);
   const at = {};
   chords.forEach(c => { const k = Math.max(lead, Math.min(c.pos, lyric.length - 1)); at[k] = (at[k] ? at[k] + ' ' : '') + (c.raw ? c.c : transposeChord(c.c, semis, flats)); });
-  let out = '';
+  // monta os pedaços (texto + acorde em cima)
+  const parts = [];
   for (let k = 0; k < pts.length - 1; k++) {
     const a = Math.max(pts[k], k === 0 ? lead : pts[k]), b = pts[k + 1];
     if (b <= a) continue;
-    const txt = lyric.slice(a, b);
-    const ch = at[a] || '';
-    out += `<span class="pc-p"><span class="pc-c">${ch ? esc(ch) : '&nbsp;'}</span><span class="pc-l">${esc(txt).replace(/ /g, '&nbsp;')}</span></span>`;
-    if (/ $/.test(txt)) out += '<wbr>';
+    parts.push({ txt: lyric.slice(a, b), ch: at[a] || '' });
+  }
+  let out = '';
+  for (let k = 0; k < parts.length; k++) {
+    const p = parts[k];
+    let cls = 'pc-p';
+    if (p.ch) {
+      // espaço de texto até o próximo acorde: se couber, o acorde "flutua" e não abre buraco na palavra
+      let room = 0;
+      for (let j = k; j < parts.length; j++) { if (j > k && parts[j].ch) break; room += parts[j].txt.length; }
+      const last = !parts.slice(k + 1).some(q => q.ch);
+      if (last || room >= Math.ceil(p.ch.length * 1.25) + 1) cls += ' ov';
+      else if (!/ $/.test(p.txt) && k + 1 < parts.length && !/^ /.test(parts[k + 1].txt)) cls += ' mid';
+    } else cls += ' ov';   // sem acorde: não pode alargar o pedaço (era o que abria "J anaina")
+    out += `<span class="${cls}"><span class="pc-c">${p.ch ? esc(p.ch) : '&nbsp;'}</span><span class="pc-l">${esc(p.txt).replace(/ /g, '&nbsp;')}</span></span>`;
+    if (/ $/.test(p.txt)) out += '<wbr>';
   }
   return out;
 }

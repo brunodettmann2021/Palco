@@ -178,6 +178,10 @@ button.mark { flex: 1; min-height: 64px; font-size: 22px; font-weight: 800; back
 .pc-p { display: inline-flex; flex-direction: column; vertical-align: bottom; }
 .pc-c { color: var(--acc); font-weight: 800; font-size: .92em; padding-right: .35em; white-space: nowrap; }
 .pc-l { white-space: pre; }
+.pc-p.ov .pc-c { width: 0; overflow: visible; padding-right: 0; }
+.pc-p.mid { flex-direction: column; }
+.pc-p.mid .pc-l::after { content: '-'; opacity: .35; }
+.pc-p.mid { align-items: stretch; }
 .tv-row.past .pc-c { color: #8a6a1a; } .tv-row.cur .pc-c { color: #ffd166; }
 .tv-row.past { color: #6d7789; } .tv-row.past .ch { color: #8a6a1a; }
 .tv-row.cur { background: #1f2a3c; color: #fff; border-left-color: var(--acc); }

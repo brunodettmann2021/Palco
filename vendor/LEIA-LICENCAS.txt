@@ -14,3 +14,12 @@ O restante do código (js/, css/, index.html, sw.js) foi escrito para este app.
 pdf.min.mjs / pdf.worker.min.mjs — PDF.js v4.10.38 (npm "pdfjs-dist")
   Copyright Mozilla Foundation. Licença: Apache 2.0 (ver LICENSE-pdfjs.txt).
   Usado para ler o PDF do Cifra Club (carregado só quando você importa um PDF).
+
+lame.min.js — lamejs v1.2.1 (porta JavaScript do LAME, https://lame.sourceforge.net)
+  Licença: GNU LGPL (ver LICENSE-lamejs.txt). Usado para gravar as pistas separadas em MP3.
+  Arquivo separado, sem modificações.
+
+Separação por IA (carregados da internet só quando você usa "Separar por IA"):
+  - Modelo HTDemucs 6 fontes (Simon Rouard, Francisco Massa, Alexandre Défossez — Meta AI,
+    licença MIT), versão ONNX para navegador: huggingface.co/sterlbuck/ez-ear-models (MIT).
+  - ONNX Runtime Web 1.20.1 (Microsoft, licença MIT), via cdn.jsdelivr.net.

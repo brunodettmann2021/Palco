@@ -1,6 +1,6 @@
 PALCO DO BRUNO — VS multipista / playback para tocar ao vivo
 ===============================================================
-Versão 1.1.0. Funciona no navegador (Chrome do Android, PC, tablet), sem login e sem servidor.
+Versão 1.2.0. Funciona no navegador (Chrome do Android, PC, tablet), sem login e sem servidor.
 Tudo fica salvo no próprio aparelho e o app funciona sem internet depois de instalado.
 
 IMPORTANTE: o app precisa estar num endereço HTTPS (ex.: GitHub Pages).
@@ -29,8 +29,33 @@ Pelo celular (Chrome):
     celular complicar, faça pelo PC — é só uma vez.
 
 Atualizar o app depois: envie os arquivos novos por cima e, em sw.js, aumente o número da
-linha  const CACHE = 'palco-v1.1.0'  (ex.: 'palco-v1.1.1'). Abra o app 2 vezes para pegar a versão nova.
+linha  const CACHE = 'palco-v1.2.0'  (ex.: 'palco-v1.2.1'). Abra o app 2 vezes para pegar a versão nova.
 Suas músicas NÃO são apagadas ao atualizar (ficam no aparelho, não no site).
+
+-------------------------------------------------------------
+NOVIDADES DA 1.2.0 — SEPARAR PISTAS POR IA
+-------------------------------------------------------------
+- Músicas > "✦ Separar por IA": escolha um MP3 (ou WAV/M4A) e o app cria a música com:
+  Click (gerado pelo BPM detectado), Bateria e Baixo, Voz, Violão/Guitarra e
+  Outros (teclado, cordas, sanfona, efeitos).
+- Numa música que já existe (playback inteiro): ⋮ > "Separar pistas por IA".
+  As pistas antigas continuam lá, no mudo.
+- Tudo roda no próprio aparelho (a música não é enviada para ninguém).
+  Na 1ª vez baixa o modelo de IA (124 MB) e guarda. Precisa de internet só nessa hora.
+- Leva alguns minutos por música. No PC (Chrome) é bem mais rápido; com placa de vídeo
+  compatível (WebGPU) mais ainda. No celular funciona, mas demora e usa muita memória.
+- Se o BPM detectado sair errado, informe o BPM no formulário antes de separar.
+- As pistas saem em MP3 192 kbps (cabem no GitHub). Depois é só enviar pro GitHub e tocar no celular.
+- Modelo: HTDemucs 6 fontes (Meta, licença MIT). Bateria e baixo saem juntos porque você pediu assim.
+
+TROCA DE MÚSICA RÁPIDA (1.2.0)
+- A 1ª vez que uma música abre, o app "prepara" o áudio e guarda pronto no aparelho.
+  Da 2ª vez em diante ela abre na hora (antes decodificava tudo de novo toda vez).
+- Ao abrir um repertório, o app prepara sozinho todas as músicas dele enquanto nada
+  está tocando. Dica: antes do show, abra o repertório no Modo Palco e espere uns minutos
+  parado; depois a troca entre músicas fica quase instantânea.
+- O cache usa até ~2,5 GB (o que foi usado há mais tempo é apagado sozinho).
+- Letras com acorde no meio da palavra não ficam mais quebradas ("J anaina").
 
 -------------------------------------------------------------
 NOVIDADES DA 1.1.0
@@ -101,7 +126,6 @@ GITHUB (MÚSICAS EM QUALQUER APARELHO)
 - Tom/velocidade usam o algoritmo SoundTouch (WSOLA). Com tom 0 e 100% o áudio sai sem processamento.
   Mudanças grandes (ex.: ±6 tons ou 50%) deixam o som com "cara" de processado — é normal desse método.
 - O acorde "agora/depois" grandão é estimado pela posição do acorde na linha sincronizada (aproximado).
-- Separação de MP3 em pistas por IA (Demucs) NÃO está nesta versão — ficou para a próxima.
 - Para mudar o nome do app: js/config.js (APP_NAME) e manifest.webmanifest (name/short_name).
 
 Licenças de terceiros (pasta vendor/): SoundTouchJS (LGPL-2.1) e fflate (MIT). Ver vendor/LEIA-LICENCAS.txt.

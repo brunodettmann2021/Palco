@@ -62,12 +62,19 @@ export async function ensureRepo() {
     await new Promise(r => setTimeout(r, 1500));
   }
   if (info.default_branch && info.default_branch !== c.branch) { S.settings.github = Object.assign({}, S.settings.github || {}, { branch: info.default_branch }); }
+  // repositório criado vazio no site: cria um primeiro arquivo para poder gravar
+  if (await getToken() && !await headCommit()) {
+    const readme = btoa(unescape(encodeURIComponent('# Músicas do Palco\n\nGuardadas pelo app Palco do Bruno.\n')));
+    await gh(`${repoPath()}/contents/README.md`, { method: 'PUT', body: { message: 'Início', content: readme, branch: getCfg().branch } });
+  }
   return info;
 }
 
 async function headCommit() {
   const c = getCfg();
-  const ref = await gh(`${repoPath()}/git/ref/heads/${encodeURIComponent(c.branch)}`, { allow404: true });
+  let ref = null;
+  try { ref = await gh(`${repoPath()}/git/ref/heads/${encodeURIComponent(c.branch)}`, { allow404: true }); }
+  catch (e) { if (e.status === 409) return null; throw e; } // repositório vazio
   return ref ? ref.object.sha : null;
 }
 

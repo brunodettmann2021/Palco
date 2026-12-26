@@ -101,24 +101,94 @@ export function applyEngine(song) {
   engine.setLoop(null, null);
 }
 
-export async function decodeSong(song, progress) {
+// chave do cache de PCM: arquivo + taxa do aparelho + mono forçado
+function pcmKey(fileId) { return fileId + '|' + (engine.ctx ? engine.ctx.sampleRate : 0) + '|' + (S.settings.forceMono ? 1 : 0); }
+
+export async function decodeSong(song, progress, opts) {
   const out = [];
   let i = 0;
+  await engine.init();
   for (const t of song.tracks) {
     i++;
-    progress && progress(`Carregando “${t.name}” (${i}/${song.tracks.length})…`);
+    // 1) já decodificado antes? abre na hora
+    let cached = null;
+    try { cached = await db.get('pcm', pcmKey(t.fileId)); } catch (e) {}
+    if (cached && cached.ch && cached.ch.length) {
+      touchPcm(cached.id, 0);
+      t.error = null; t.stereo = cached.ch.length > 1;
+      out.push({ id: t.id, ch: cached.ch, len: cached.len });
+      continue;
+    }
+    progress && progress(`Preparando “${t.name}” (${i}/${song.tracks.length}) — só na primeira vez…`);
     const f = await db.get('files', t.fileId);
     if (!f) { t.error = 'arquivo ausente'; continue; }
     try {
       const d = await engine.decodeBlob(f.blob, S.settings.forceMono);
       t.error = null; t.stereo = !d.mono;
+      // guarda o PCM (cópia, porque o original vai ser transferido para o motor)
+      const copy = d.ch.map(a => a.slice());
+      const key = pcmKey(t.fileId);
+      db.put('pcm', { id: key, fileId: t.fileId, len: d.len, ch: copy }).then(() => touchPcm(key, copy.length * d.len * 2)).catch(() => {});
       out.push({ id: t.id, ch: d.ch, len: d.len });
     } catch (e) {
       t.error = 'formato não suportado';
       console.warn('decode', t.name, e);
     }
+    if (opts && opts.yieldIfPlaying) await opts.yieldIfPlaying();
   }
   return out;
+}
+
+// controle de espaço do cache de PCM (apaga o que foi usado há mais tempo)
+let pcmIdx = null, pcmSaveT = 0;
+async function touchPcm(key, size) {
+  if (!pcmIdx) pcmIdx = (await db.getKV('pcmIndex', null)) || {};
+  const e = pcmIdx[key] || { size: 0, used: 0 };
+  if (size) e.size = size;
+  e.used = Date.now();
+  pcmIdx[key] = e;
+  if (size) await trimPcm();
+  clearTimeout(pcmSaveT);
+  pcmSaveT = setTimeout(() => db.setKV('pcmIndex', pcmIdx).catch(() => {}), 1000);
+}
+async function trimPcm() {
+  let cap = 2.5 * 1024 * 1024 * 1024;
+  try { if (navigator.storage && navigator.storage.estimate) { const q = (await navigator.storage.estimate()).quota || 0; if (q) cap = Math.min(cap, q * 0.3); } } catch (e) {}
+  const keys = Object.keys(pcmIdx).sort((a, b) => pcmIdx[a].used - pcmIdx[b].used);
+  let total = keys.reduce((a, k) => a + (pcmIdx[k].size || 0), 0);
+  for (const k of keys) {
+    if (total <= cap) break;
+    total -= pcmIdx[k].size || 0;
+    delete pcmIdx[k];
+    await db.del('pcm', k).catch(() => {});
+  }
+}
+
+export async function isSongCached(song) {
+  await engine.init();
+  for (const t of song.tracks) { const r = await db.get('pcm', pcmKey(t.fileId)).catch(() => null); if (!r) return false; }
+  return true;
+}
+
+// Prepara (decodifica e guarda) as músicas de um repertório, enquanto nada está tocando.
+let warming = null;
+export function warmSongs(ids, onDone) {
+  if (warming) return warming;
+  warming = (async () => {
+    let n = 0;
+    for (const id of ids) {
+      const song = S.songs.find(s => s.id === id);
+      if (!song || await isSongCached(song)) continue;
+      while (engine.playing) await new Promise(r => setTimeout(r, 2000));
+      try { await decodeSong(song, null); n++; } catch (e) {}
+    }
+    return n;
+  })().finally(() => { const w = warming; warming = null; w.then(n => onDone && onDone(n)).catch(() => {}); });
+  return warming;
+}
+
+export async function dropPcm(fileId) {
+  try { const keys = await db.keys('pcm'); for (const k of keys) if (String(k).startsWith(fileId + '|')) await db.del('pcm', k); } catch (e) {}
 }
 
 export async function loadSong(id) {
@@ -142,7 +212,8 @@ export async function loadSong(id) {
   if ('mediaSession' in navigator) {
     try { navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.artist || '' }); } catch (e) {}
   }
-  setTimeout(prefetchNext, 1500);
+  setTimeout(prefetchNext, 300);
+  if (S.setlistCtx) { const sl = S.setlists.find(x => x.id === S.setlistCtx.id); if (sl) setTimeout(() => warmSongs(sl.songIds.slice()), 1500); }
   return song;
 }
 
@@ -170,7 +241,7 @@ export async function deleteSong(id) {
   if (!song) return;
   const used = new Set();
   S.songs.filter(s => s.id !== id).forEach(s => s.tracks.forEach(t => used.add(t.fileId)));
-  for (const t of song.tracks) if (!used.has(t.fileId)) await db.del('files', t.fileId);
+  for (const t of song.tracks) if (!used.has(t.fileId)) { await db.del('files', t.fileId); await dropPcm(t.fileId); }
   await db.del('songs', id);
   for (const sl of S.setlists) {
     if (sl.songIds.includes(id)) { sl.songIds = sl.songIds.filter(x => x !== id); await db.put('setlists', sl); }
