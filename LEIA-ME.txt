@@ -1,6 +1,6 @@
 PALCO DO BRUNO — VS multipista / playback para tocar ao vivo
 ===============================================================
-Versão 1.0.0. Funciona no navegador (Chrome do Android, PC, tablet), sem login e sem servidor.
+Versão 1.1.0. Funciona no navegador (Chrome do Android, PC, tablet), sem login e sem servidor.
 Tudo fica salvo no próprio aparelho e o app funciona sem internet depois de instalado.
 
 IMPORTANTE: o app precisa estar num endereço HTTPS (ex.: GitHub Pages).
@@ -29,8 +29,31 @@ Pelo celular (Chrome):
     celular complicar, faça pelo PC — é só uma vez.
 
 Atualizar o app depois: envie os arquivos novos por cima e, em sw.js, aumente o número da
-linha  const CACHE = 'palco-v1.0.0'  (ex.: 'palco-v1.0.1'). Abra o app 2 vezes para pegar a versão nova.
+linha  const CACHE = 'palco-v1.1.0'  (ex.: 'palco-v1.1.1'). Abra o app 2 vezes para pegar a versão nova.
 Suas músicas NÃO são apagadas ao atualizar (ficam no aparelho, não no site).
+
+-------------------------------------------------------------
+NOVIDADES DA 1.1.0
+-------------------------------------------------------------
+PDF DO CIFRA CLUB
+- No Cifra Club: "Imprimir" / "Baixar PDF" da música.
+- No app: abra a música > Letra/Cifra > Editar > "Importar PDF (Cifra Club)".
+  O app lê a COR do texto: o que é colorido (azul) vira acorde, o que é preto vira letra.
+  Também junta as linhas que o PDF quebrou no meio e pega título, artista, tom e capotraste.
+- Também dá para escolher o PDF junto com os áudios em "+ Pistas separadas" (ou dentro do ZIP).
+- A letra fica dentro da cifra: o botão "Só letra" mostra só a letra, sincronizada junto.
+
+GITHUB (MÚSICAS EM QUALQUER APARELHO)
+- Ajustes > "GitHub": usuário, repositório (padrão: palco-musicas) e token.
+- Token (uma vez só): github.com > foto > Settings > Developer settings > Personal access tokens
+  > Tokens (classic) > Generate new token (classic) > marque só "public_repo" > copie (ghp_...) e cole.
+- "Testar / criar repositório" cria o repositório público sozinho.
+- Com "Enviar automaticamente" ligado, toda música importada/alterada vai para o GitHub
+  (alguns segundos depois; nunca no meio da música ou do Modo Palco).
+- Em outro celular: abra o app > Ajustes > GitHub (só o usuário) > "Baixar do GitHub"
+  (ou o aviso azul na tela Músicas). Baixar não precisa de token.
+- Limite do GitHub: 100 MB por arquivo de áudio (WAV longo: prefira MP3/M4A).
+- O repositório é público: qualquer pessoa com o link consegue baixar os áudios.
 
 -------------------------------------------------------------
 2) INSTALAR NO ANDROID

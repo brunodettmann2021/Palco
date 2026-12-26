@@ -112,7 +112,7 @@ export function parseChart(text) {
   const rows = [];
   const meta = {};
   const lines = String(text || '').replace(/\r/g, '').replace(/\t/g, '    ').split('\n');
-  const hasChordPro = lines.some(l => /\[[A-G][#b]?[^\]\s]{0,10}\]/.test(l) && l.replace(/\[[^\]]*\]/g, '').trim().length > 0);
+  const hasChordPro = lines.some(l => (l.match(/\[[^\]\s]{1,12}\]/g) || []).some(x => isChord(x.slice(1, -1))) && l.replace(/\[[^\]]*\]/g, '').trim().length > 0 && !/^\s*\[[^\]]+\]\s*$/.test(l));
   let pendingChords = null;
   const flush = () => { if (pendingChords) { rows.push({ type: 'line', chords: pendingChords, lyric: '' }); pendingChords = null; } };
 

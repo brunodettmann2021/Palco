@@ -10,3 +10,7 @@ fflate.js — fflate v0.8.4 (build ESM para navegador)
   Usado para ler/gerar arquivos .zip (importação e backup).
 
 O restante do código (js/, css/, index.html, sw.js) foi escrito para este app.
+
+pdf.min.mjs / pdf.worker.min.mjs — PDF.js v4.10.38 (npm "pdfjs-dist")
+  Copyright Mozilla Foundation. Licença: Apache 2.0 (ver LICENSE-pdfjs.txt).
+  Usado para ler o PDF do Cifra Club (carregado só quando você importa um PDF).

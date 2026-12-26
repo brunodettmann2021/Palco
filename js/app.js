@@ -10,6 +10,7 @@ import { initPlayer, showSong, playerTick, togglePlay, nextPart, prevPart, markL
 import { renderSetlists, stageTick, goSong, onEnded, onCountBeat, stageScroll, addSongs, closeStage } from './stage.js';
 import { transposeKey } from './chords.js';
 import { fmtTime } from './lyrics.js';
+import * as cloud from './github.js';
 
 const btn = (label, onclick, cls, title) => h('button' + (cls ? '.' + cls : ''), { onclick, title: title || '' }, label);
 
@@ -53,8 +54,10 @@ function renderLibrary() {
       btn(h('span', h('b', '+ Pistas separadas'), h('small', 'vários arquivos ou um ZIP')), () => importFlow('multi'), 'imp'),
       btn(h('span', h('b', '+ Playback inteiro'), h('small', 'um áudio por música')), () => importFlow('single'), 'imp'),
       btn(h('span', h('b', '+ Pasta'), h('small', 'pasta com as pistas')), () => importFlow('dir'), 'imp'),
-      btn(h('span', h('b', '♪ Música demo'), h('small', 'sintetizada, para testar')), createDemo, 'imp')),
-    search, list);
+      btn(h('span', h('b', '♪ Música demo'), h('small', 'sintetizada, para testar')), createDemo, 'imp'),
+      btn(h('span', h('b', '☁ GitHub'), h('small', 'baixar / enviar músicas')), cloudDialog, 'imp')),
+    cloudBanner, search, list);
+  refreshCloudBanner();
   function drawList() {
     list.innerHTML = '';
     const f = filter.trim().toLowerCase();
@@ -73,16 +76,25 @@ async function songMenu(s) {
     { label: 'Abrir', value: 'open', cls: 'primary' },
     { label: 'Adicionar a um repertório', value: 'set' },
     { label: 'Exportar (.zip)', value: 'exp' },
+    { label: '☁ Enviar para o GitHub', value: 'gh' },
     { label: 'Excluir', value: 'del', cls: 'danger' }]);
   if (v === 'open') openSong(s.id);
   if (v === 'exp') exportSongs([s.id], s.title);
+  if (v === 'gh') cloudPush([s.id]);
   if (v === 'set') {
     if (!S.setlists.length) { toast('Crie um repertório primeiro (aba Repertórios).'); return; }
     const id = await choiceDlg('Adicionar a…', null, S.setlists.map(x => ({ label: x.name, value: x.id })));
     const sl = S.setlists.find(x => x.id === id);
     if (sl) { sl.songIds.push(s.id); sl.updatedAt = Date.now(); await db.put('setlists', sl); toast('Adicionada a “' + sl.name + '”.'); }
   }
-  if (v === 'del' && await confirmDlg('Excluir “' + s.title + '” e seus áudios deste aparelho?', 'Excluir', true)) { await deleteSong(s.id); renderLibrary(); }
+  if (v === 'del' && await confirmDlg('Excluir “' + s.title + '” e seus áudios deste aparelho?', 'Excluir', true)) {
+    await deleteSong(s.id); renderLibrary();
+    if (await cloud.isReady() && !cloudState) { try { cloudState = await cloud.remoteStatus(); } catch (e) {} }
+    if (await cloud.isReady() && cloudState && cloudState.list.some(x => x.id === s.id) && await confirmDlg('Apagar “' + s.title + '” do GitHub também? (some dos outros aparelhos)', 'Apagar do GitHub', true)) {
+      busy('Apagando do GitHub…');
+      try { await cloud.pushSongs([], busy, [s.id]); busy(null); toast('Apagada do GitHub.'); cloudState = null; refreshCloudBanner(true); } catch (e) { busy(null); toast('Erro: ' + e.message, 5000); }
+    }
+  }
 }
 export async function openSong(id) {
   S.setlistCtx = null;
@@ -93,7 +105,7 @@ export async function openSong(id) {
 async function importFlow(mode) {
   const files = mode === 'dir' ? await pickFiles({ dir: true, multiple: true })
     : mode === 'single' ? await pickFiles({ accept: 'audio/*,.mp3,.wav,.m4a,.ogg,.flac', multiple: true })
-      : await pickFiles({ accept: 'audio/*,.zip,.lrc,.txt,.cho,.chordpro', multiple: true });
+      : await pickFiles({ accept: 'audio/*,.zip,.lrc,.txt,.cho,.chordpro,.pdf', multiple: true });
   if (!files.length) return;
   busy('Lendo arquivos…');
   let ex;
@@ -112,8 +124,14 @@ async function importFlow(mode) {
   const names = mode === 'single' ? ['Playback'] : trackNames(ex.audio.map(a => a.name));
   const title = guessTitle(ex.audio.map(a => a.name), ex.zipName, ex.folderName);
   const lrc = ex.lrc[0] ? ex.lrc[0].text : (ex.texts.find(t => !/\[[A-G]|^\s*[A-G][#b]?m?\s*$/m.test(t.text)) || {}).text;
-  const chart = ex.charts[0] ? ex.charts[0].text : (ex.texts.find(t => t.text !== lrc) || {}).text;
-  const res = await importForm({ title, names, hasLrc: !!lrc, hasChart: !!chart });
+  let chart = ex.charts[0] ? ex.charts[0].text : (ex.texts.find(t => t.text !== lrc) || {}).text;
+  let pdfMeta = null;
+  if (!chart && ex.pdfs.length) {
+    busy('Lendo o PDF da cifra…');
+    try { const { cifraFromPdf } = await import('./pdfcifra.js'); const r = await cifraFromPdf(ex.pdfs[0], busy); chart = r.text; pdfMeta = r.meta; } catch (e) { toast('Não consegui ler o PDF: ' + e.message, 4000); }
+    busy(null);
+  }
+  const res = await importForm({ title: (pdfMeta && pdfMeta.title && (ex.zipName || ex.folderName ? false : true)) ? pdfMeta.title : title, artist: pdfMeta ? pdfMeta.artist : '', key: pdfMeta ? pdfMeta.key : '', names, hasLrc: !!lrc, hasChart: !!chart });
   if (!res) return;
   busy('Gravando áudio no aparelho…');
   try {
@@ -127,7 +145,7 @@ async function importFlow(mode) {
 
 function importForm(o) {
   return modal('Nova música', (close) => {
-    const title = h('input', { value: o.title }), artist = h('input', { placeholder: 'opcional' }), key = h('input', { placeholder: 'ex.: G, Am' });
+    const title = h('input', { value: o.title }), artist = h('input', { placeholder: 'opcional', value: o.artist || '' }), key = h('input', { placeholder: 'ex.: G, Am', value: o.key || '' });
     const bpm = h('input', { type: 'number', placeholder: 'ex.: 120', inputMode: 'numeric' }), beats = h('input', { type: 'number', value: 4 });
     const nameInps = o.names.map(n => h('input', { value: n }));
     return [
@@ -170,6 +188,80 @@ export async function exportSongs(ids, name) {
     downloadBlob(blob, fname);
     toast('Arquivo gerado: ' + fname + ' (' + (blob.size / 1048576).toFixed(1) + ' MB)');
   } catch (e) { busy(null); toast('Erro no backup: ' + e.message, 5000); }
+}
+
+
+// ---------------- GitHub (nuvem) ----------------
+let cloudState = null, cloudChecking = null;
+const cloudBanner = h('div.cloud-banner', { hidden: true });
+async function refreshCloudBanner(force) {
+  if (!cloud.canRead()) { cloudBanner.hidden = true; return; }
+  try {
+    if (force || !cloudState) { cloudChecking = cloudChecking || cloud.remoteStatus(); cloudState = await cloudChecking; cloudChecking = null; }
+  } catch (e) { cloudChecking = null; return; }
+  if (!cloudState) { cloudBanner.hidden = true; return; }
+  // recalcula com a biblioteca atual
+  const local = new Map(S.songs.map(x => [x.id, x]));
+  const news = cloudState.list.filter(x => !local.has(x.id));
+  const upd = cloudState.list.filter(x => local.has(x.id) && (x.updatedAt || 0) > (local.get(x.id).updatedAt || 0) + 1000);
+  cloudBanner.innerHTML = '';
+  if (!news.length && !upd.length) { cloudBanner.hidden = true; return; }
+  cloudBanner.hidden = false;
+  cloudBanner.append(h('span', '☁ No GitHub: ' + [news.length ? news.length + (news.length === 1 ? ' música nova' : ' músicas novas') : '', upd.length ? upd.length + ' atualizada' + (upd.length === 1 ? '' : 's') : ''].filter(Boolean).join(' e ')),
+    btn('Baixar', () => cloudPull(news.concat(upd).map(x => x.id)), 'primary sm'));
+}
+async function cloudPull(ids) {
+  if (!ids.length) { toast('Nada para baixar.'); return; }
+  busy('Baixando do GitHub…');
+  try {
+    const n = await cloud.pullSongs(ids, cloudState && cloudState.head, busy);
+    await refreshLists(); busy(null);
+    toast(n + (n === 1 ? ' música baixada.' : ' músicas baixadas.'));
+    if (S.view === 'library') renderLibrary();
+  } catch (e) { busy(null); toast('Erro: ' + e.message, 6000); }
+}
+async function cloudPush(ids) {
+  if (!await cloud.isReady()) { toast('Primeiro configure o GitHub em Ajustes (usuário e token).', 4000); go('settings'); return; }
+  busy('Enviando para o GitHub…');
+  try {
+    const r = await cloud.pushSongs(ids, busy);
+    busy(null);
+    toast(r.sent ? `Salvo no GitHub (${r.sent} arquivo${r.sent === 1 ? '' : 's'} enviado${r.sent === 1 ? '' : 's'}).` : 'Já estava tudo no GitHub.');
+    cloudState = null; refreshCloudBanner(true);
+  } catch (e) { busy(null); toast('Erro: ' + e.message, 6000); }
+}
+async function cloudDialog() {
+  if (!cloud.canRead()) { toast('Configure o GitHub em Ajustes primeiro.'); go('settings'); return; }
+  busy('Consultando o GitHub…');
+  try { cloudState = await cloud.remoteStatus(); } catch (e) { busy(null); toast('Erro: ' + e.message, 6000); return; }
+  busy(null);
+  const st = cloudState || { list: [] };
+  const local = new Map(S.songs.map(x => [x.id, x]));
+  const remoteIds = new Set(st.list.map(x => x.id));
+  const news = st.list.filter(x => !local.has(x.id));
+  const upd = st.list.filter(x => local.has(x.id) && (x.updatedAt || 0) > (local.get(x.id).updatedAt || 0) + 1000);
+  const notUp = S.songs.filter(x => !remoteIds.has(x.id) || (st.list.find(r => r.id === x.id).updatedAt || 0) < (x.updatedAt || 0) - 1000);
+  const c = cloud.getCfg();
+  const v = await choiceDlg('GitHub · ' + c.owner + '/' + c.repo,
+    `${st.list.length} música(s) no GitHub · ${S.songs.length} neste aparelho.`,
+    [
+      { label: `Baixar novas e atualizadas (${news.length + upd.length})`, value: 'pull', cls: 'primary' },
+      { label: `Enviar as que mudaram aqui (${notUp.length})`, value: 'push' },
+      { label: 'Escolher músicas do GitHub para baixar…', value: 'pick' },
+      { label: 'Ajustes do GitHub', value: 'cfg' }
+    ]);
+  if (v === 'pull') cloudPull(news.concat(upd).map(x => x.id));
+  if (v === 'push') { if (notUp.length) cloudPush(notUp.map(x => x.id)); else toast('Já está tudo no GitHub.'); }
+  if (v === 'cfg') go('settings');
+  if (v === 'pick') {
+    if (!st.list.length) { toast('Ainda não há músicas no GitHub.'); return; }
+    const sel = await modal('Baixar do GitHub', (close) => {
+      const boxes = st.list.map(x => { const cb = h('input', { type: 'checkbox', checked: !local.has(x.id) }); return { x, cb }; });
+      return [h('div.cloud-list', boxes.map(({ x, cb }) => h('label.check', cb, h('span', h('b', x.title), h('span.muted', ' ' + [x.artist, ((x.size || 0) / 1048576).toFixed(0) + ' MB', local.has(x.id) ? 'já no aparelho' : ''].filter(Boolean).join(' · ')))))),
+        h('div.row-end', btn('Cancelar', () => close(null)), btn('Baixar', () => close(boxes.filter(b => b.cb.checked).map(b => b.x.id)), 'primary'))];
+    }, { noFocus: true });
+    if (sel && sel.length) cloudPull(sel);
+  }
 }
 
 // ---------------- tela de ajustes ----------------
@@ -234,6 +326,7 @@ function renderSettings() {
     h('section.box', h('h3', 'Pedal Bluetooth / teclado'),
       h('p.hint', 'Pedais de virar página costumam enviar PageUp/PageDown ou setas. Toque em “Definir” e aperte o pedal.'),
       keys, btn('Restaurar teclas padrão', () => { st.keymap = JSON.parse(JSON.stringify(DEFAULT_KEYMAP)); save(); drawKeys(); }, 'sm')),
+    ghSection(),
     h('section.box', h('h3', 'Backup e armazenamento'),
       h('p', storageInfo),
       h('div.row-wrap',
@@ -248,6 +341,40 @@ function renderSettings() {
       h('p.hint', 'Separar um MP3 em pistas por IA (Demucs) ainda não está incluído — ficou para uma próxima versão, carregando o modelo só quando pedido.')),
     h('p.muted.center', `${APP_NAME} v${APP_VERSION} · SoundTouchJS (LGPL-2.1) · fflate (MIT)`)
   );
+}
+
+
+function ghSection() {
+  const c = cloud.getCfg();
+  const setC = (k, v) => { S.settings.github = Object.assign({}, cloud.getCfg(), { [k]: v }); saveSettingsSoon(); };
+  const owner = h('input', { value: c.owner, placeholder: 'seu usuário do GitHub', autocapitalize: 'off', onchange: () => setC('owner', owner.value.trim()) });
+  const repo = h('input', { value: c.repo, autocapitalize: 'off', onchange: () => setC('repo', repo.value.trim()) });
+  const tok = h('input', { type: 'password', placeholder: 'cole aqui o token (ghp_…)', autocomplete: 'off', autocapitalize: 'off' });
+  const tokState = h('span.muted', '');
+  cloud.getToken().then(t => { tokState.textContent = t ? 'Token salvo neste aparelho ✓' : 'Sem token: dá para baixar, mas não para enviar.'; });
+  tok.addEventListener('change', async () => { await cloud.setToken(tok.value); tok.value = ''; tokState.textContent = 'Token salvo neste aparelho ✓'; });
+  const auto = h('input', { type: 'checkbox', checked: !!c.auto, onchange: () => setC('auto', auto.checked) });
+  return h('section.box', h('h3', '☁ GitHub (suas músicas em qualquer aparelho)'),
+    h('p.hint', 'As músicas (áudios, letra, cifra, mix e partes) ficam num repositório público do seu GitHub. Em outro celular é só abrir o app e tocar em “Baixar”.'),
+    h('div.grid2', h('label.field', h('span', 'Usuário do GitHub'), owner), h('label.field', h('span', 'Repositório das músicas'), repo)),
+    h('label.field', h('span', 'Token (só para enviar — fica só neste aparelho e não vai no backup)'), tok), h('p', tokState),
+    h('label.check', auto, 'Enviar automaticamente quando eu importar ou mudar uma música'),
+    h('div.row-wrap',
+      btn('Testar / criar repositório', async () => {
+        busy('Conectando…');
+        try { const r = await cloud.ensureRepo(); busy(null); saveSettingsSoon(); toast('OK: ' + r.full_name + (await cloud.getToken() ? ' (pode enviar)' : ' (só leitura)'), 4000); }
+        catch (e) { busy(null); toast('Erro: ' + e.message, 6000); }
+      }, 'primary'),
+      btn('Enviar todas as músicas', () => cloudPush(S.songs.map(x => x.id))),
+      btn('Baixar do GitHub', cloudDialog)),
+    h('details', h('summary', 'Como criar o token (uma vez só)'),
+      h('ol.hint',
+        h('li', 'No github.com, toque na sua foto → Settings → Developer settings (lá embaixo).'),
+        h('li', 'Personal access tokens → Tokens (classic) → Generate new token (classic).'),
+        h('li', 'Note: “Palco”. Expiration: No expiration. Marque só “public_repo”.'),
+        h('li', 'Generate token, copie o código (começa com ghp_) e cole no campo acima.'),
+        h('li', 'Toque em “Testar / criar repositório”: o app cria o “' + c.repo + '” sozinho se ainda não existir.')),
+      h('p.hint', 'Limite do GitHub: até 100 MB por áudio. Pistas em WAV muito longas: prefira MP3/M4A. O repositório é público: qualquer pessoa com o link pode baixar os áudios.')));
 }
 
 function learnKey(act, done) {
@@ -358,6 +485,7 @@ async function boot() {
   } catch (e) { toast('Erro ao abrir o banco de dados local: ' + e.message, 6000); }
   initPlayer();
   go('library');
+  window.addEventListener('palco-cloud', (e) => { if (e.detail && e.detail.error) toast('GitHub: ' + e.detail.error, 5000); else { toast('☁ Salvo no GitHub'); cloudState = null; } });
   requestAnimationFrame(loop);
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW', err));

@@ -297,3 +297,11 @@ button.st-play.on { background: var(--acc); }
   .st-chord-now { font-size: 46px; } .st-chord-next { font-size: 28px; }
   .st-title { font-size: 20px; } .st-info, .st-pos, .st-clock { font-size: 15px; }
 }
+
+/* GitHub (nuvem) */
+.cloud-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #10213a; border: 1px solid #23508f; color: #cfe3ff; border-radius: var(--r); padding: 10px 12px; margin: 8px 0; }
+.cloud-banner[hidden] { display: none; }
+.cloud-list { display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow: auto; margin-bottom: 10px; }
+.cloud-list .check { align-items: flex-start; }
+details summary { cursor: pointer; color: var(--acc); margin: 8px 0; }
+details ol { padding-left: 20px; }

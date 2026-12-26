@@ -5,6 +5,7 @@ export const AUDIO_RE = /\.(wav|mp3|m4a|aac|ogg|oga|opus|flac|webm|mp4|weba)$/i;
 const LRC_RE = /\.lrc$/i;
 const CHART_RE = /\.(cho|chordpro|chopro|crd|pro|cifra)$/i;
 const TXT_RE = /\.txt$/i;
+const PDF_RE = /\.pdf$/i;
 
 const MIME = { wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', webm: 'audio/webm', mp4: 'audio/mp4', weba: 'audio/webm' };
 export function mimeFor(name) { const e = (name.split('.').pop() || '').toLowerCase(); return MIME[e] || 'application/octet-stream'; }
@@ -12,7 +13,7 @@ const base = (p) => p.split(/[\\/]/).pop();
 
 // Expande uma lista de File (pode conter ZIPs) em áudios e textos
 export async function expandFiles(files, onProgress) {
-  const out = { audio: [], lrc: [], charts: [], texts: [], zipName: '', folderName: '' };
+  const out = { audio: [], lrc: [], charts: [], texts: [], pdfs: [], zipName: '', folderName: '' };
   for (const f of files) {
     const name = f.name || 'arquivo';
     if (f.webkitRelativePath && !out.folderName) out.folderName = f.webkitRelativePath.split('/')[0];
@@ -27,12 +28,14 @@ export async function expandFiles(files, onProgress) {
         else if (LRC_RE.test(n)) out.lrc.push({ name: n, text: new TextDecoder().decode(entries[p]) });
         else if (CHART_RE.test(n)) out.charts.push({ name: n, text: new TextDecoder().decode(entries[p]) });
         else if (TXT_RE.test(n)) out.texts.push({ name: n, text: new TextDecoder().decode(entries[p]) });
+        else if (PDF_RE.test(n)) out.pdfs.push(new File([entries[p]], n, { type: 'application/pdf' }));
       }
     } else if (AUDIO_RE.test(name) || (f.type || '').startsWith('audio/')) {
       out.audio.push({ name, blob: f });
     } else if (LRC_RE.test(name)) out.lrc.push({ name, text: await f.text() });
     else if (CHART_RE.test(name)) out.charts.push({ name, text: await f.text() });
     else if (TXT_RE.test(name)) out.texts.push({ name, text: await f.text() });
+    else if (PDF_RE.test(name) || f.type === 'application/pdf') out.pdfs.push(f);
   }
   out.audio.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
   return out;

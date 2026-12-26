@@ -4,6 +4,7 @@ import { S, engine, busy, toast } from './ui.js';
 import { applyPreset, trackColor, mimeFor } from './importer.js';
 import { parseLRC } from './lyrics.js';
 import { parseChart } from './chords.js';
+import { autoPush } from './github.js';
 
 export function newSong(f) {
   return Object.assign({
@@ -30,6 +31,7 @@ export async function saveSong(song) {
   await db.put('songs', JSON.parse(JSON.stringify(song)));
   const i = S.songs.findIndex(s => s.id === song.id);
   if (i >= 0) S.songs[i] = song; else S.songs.push(song);
+  autoPush(song.id, (err, r) => { if (err) window.dispatchEvent(new CustomEvent('palco-cloud', { detail: { error: err.message } })); else if (r && r.sent) window.dispatchEvent(new CustomEvent('palco-cloud', { detail: r })); });
 }
 let saveT = 0;
 export function saveSongSoon(song) {

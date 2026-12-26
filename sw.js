@@ -1,13 +1,13 @@
 // Service worker: guarda o app no aparelho para funcionar sem internet.
 // Ao publicar uma nova versão, aumente o número em CACHE.
-const CACHE = 'palco-v1.0.0';
+const CACHE = 'palco-v1.1.0';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest',
   './css/app.css',
   './js/app.js', './js/config.js', './js/ui.js', './js/db.js', './js/engine.js', './js/engine-core.js', './js/worklet.js',
   './js/songs.js', './js/player.js', './js/stage.js', './js/textview.js', './js/chords.js', './js/lyrics.js',
-  './js/importer.js', './js/demo.js', './js/backup.js',
-  './vendor/soundtouch.js', './vendor/fflate.js',
+  './js/importer.js', './js/demo.js', './js/backup.js', './js/pdfcifra.js', './js/github.js',
+  './vendor/soundtouch.js', './vendor/fflate.js', './vendor/pdf.min.mjs', './vendor/pdf.worker.min.mjs',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'
 ];
 

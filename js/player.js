@@ -480,20 +480,38 @@ async function editText() {
   const cta = h('textarea.big.mono', { rows: 12, placeholder: 'Cole a cifra aqui (acordes na linha de cima da letra, como no Cifra Club, ou ChordPro [C]).\nSeções: [Intro], [Refrão]...' });
   cta.value = song.chart ? song.chart.raw : '';
   const loadInto = async (ta, accept) => { const f = await pickFiles({ accept }); if (f[0]) ta.value = await f[0].text(); };
+  let pdfCapo = 0;
+  const loadPdf = async () => {
+    const f = await pickFiles({ accept: '.pdf,application/pdf' });
+    if (!f[0]) return;
+    busy('Lendo o PDF…');
+    try {
+      const { cifraFromPdf } = await import('./pdfcifra.js');
+      const r = await cifraFromPdf(f[0], busy);
+      busy(null);
+      if (!r.chordLines && !r.lyricLines) { toast('Não achei letra nem cifra nesse PDF.', 4000); return; }
+      cta.value = r.text;
+      if (r.meta.capo) pdfCapo = r.meta.capo;
+      lta.value = '';
+      toast(`PDF lido: ${r.chordLines} linhas de acordes (coloridas) e ${r.lyricLines} de letra.${r.meta.key ? ' Tom ' + r.meta.key + '.' : ''} Confira e toque em Salvar.`, 5000);
+    } catch (e) { busy(null); toast('Erro ao ler o PDF: ' + e.message, 5000); console.error(e); }
+  };
   const res = await modal('Letra e cifra', (close) => [
     h('div.field', h('span', 'Letra'), lta,
       h('div.row-wrap', btn('Importar .lrc/.txt', () => loadInto(lta, '.lrc,.txt,text/plain')),
         btn('Exportar .lrc', () => import('./backup.js').then(m => m.downloadBlob(new Blob([toLRC(song.lyrics ? song.lyrics.lines : [], song)], { type: 'text/plain' }), (song.title || 'letra') + '.lrc'))),
         btn('Limpar tempos da letra', () => { if (song.lyrics) song.lyrics.lines.forEach(l => l.t = null); lta.value = song.lyrics ? song.lyrics.lines.map(l => l.text).join('\n') : ''; toast('Tempos da letra apagados (salve para confirmar).'); }))),
     h('div.field', h('span', 'Cifra'), cta,
-      h('div.row-wrap', btn('Importar arquivo', () => loadInto(cta, '.txt,.cho,.chordpro,.chopro,.crd,.pro,text/plain')),
+      h('div.row-wrap', btn('Importar PDF (Cifra Club)', loadPdf, 'accent'), btn('Importar arquivo', () => loadInto(cta, '.txt,.cho,.chordpro,.chopro,.crd,.pro,text/plain')),
         btn('Limpar tempos da cifra', () => { if (song.chart) song.chart.rows.forEach(r => { if (r.type === 'line') r.t = null; }); toast('Tempos da cifra apagados (salve para confirmar).'); }))),
+    h('p.hint', 'PDF do Cifra Club: o app separa sozinho os acordes (texto colorido) da letra (texto preto). A letra fica dentro da cifra; “Só letra” mostra só ela, sincronizada junto.'),
     h('p.hint', 'Os tempos já marcados são mantidos se você só corrigir palavras (mesma quantidade de linhas).'),
     h('div.row-end', btn('Cancelar', () => close(false)), btn('Salvar', () => close(true), 'primary'))
   ], { wide: true, noFocus: true });
   if (!res) { playerTV.render(); return; }
   setLyricsFromText(song, lta.value);
   setChartFromText(song, cta.value);
+  if (pdfCapo && !song.capo) song.capo = pdfCapo;
   await saveSong(song);
   playerTV.setSong(song, song.view);
   els.name.textContent = song.title;
