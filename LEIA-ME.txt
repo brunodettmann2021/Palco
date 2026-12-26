@@ -1,0 +1,85 @@
+PALCO DO BRUNO — VS multipista / playback para tocar ao vivo
+===============================================================
+Versão 1.0.0. Funciona no navegador (Chrome do Android, PC, tablet), sem login e sem servidor.
+Tudo fica salvo no próprio aparelho e o app funciona sem internet depois de instalado.
+
+IMPORTANTE: o app precisa estar num endereço HTTPS (ex.: GitHub Pages).
+Abrir o index.html direto do arquivo (file://) NÃO funciona: o motor de áudio e o modo offline exigem HTTPS.
+
+-------------------------------------------------------------
+1) HOSPEDAR DE GRAÇA NO GITHUB PAGES
+-------------------------------------------------------------
+Pelo PC (mais fácil):
+  1. Crie uma conta grátis em https://github.com e entre.
+  2. Toque em "+" (canto de cima) > "New repository". Nome: palco (por exemplo).
+     Marque "Public" e clique em "Create repository".
+  3. Na página do repositório, clique em "uploading an existing file".
+  4. Descompacte o palco_bruno.zip no PC e ARRASTE O CONTEÚDO da pasta
+     (index.html, sw.js, manifest.webmanifest e as pastas css, js, vendor, icons)
+     para a página. O index.html tem que ficar na raiz, não dentro de outra pasta.
+  5. Clique em "Commit changes".
+  6. Vá em Settings > Pages. Em "Branch", escolha "main" e "/ (root)" e clique em Save.
+  7. Espere 1–2 minutos. O endereço aparece no topo da página Pages, algo como:
+     https://SEU-USUARIO.github.io/palco/
+
+Pelo celular (Chrome):
+  - Mesmos passos no site github.com. Dica: no Chrome, menu ⋮ > "Site para computador"
+    deixa aparecer o botão de enviar arquivos. Descompacte o zip antes (app "Arquivos" do Android)
+    e envie os arquivos mantendo as pastas (css, js, vendor, icons). Se o envio de pastas pelo
+    celular complicar, faça pelo PC — é só uma vez.
+
+Atualizar o app depois: envie os arquivos novos por cima e, em sw.js, aumente o número da
+linha  const CACHE = 'palco-v1.0.0'  (ex.: 'palco-v1.0.1'). Abra o app 2 vezes para pegar a versão nova.
+Suas músicas NÃO são apagadas ao atualizar (ficam no aparelho, não no site).
+
+-------------------------------------------------------------
+2) INSTALAR NO ANDROID
+-------------------------------------------------------------
+  1. Abra o endereço do GitHub Pages no Chrome.
+  2. Menu ⋮ > "Instalar app" (ou "Adicionar à tela inicial" > Instalar).
+  3. O ícone "Palco" aparece na tela inicial. Abra uma vez com internet; depois funciona offline.
+
+-------------------------------------------------------------
+3) USO RÁPIDO
+-------------------------------------------------------------
+- Músicas > "Música demo": cria uma música sintetizada (click, guia, bateria, baixo, teclado)
+  com cifra e partes já sincronizadas, para testar tudo sem arquivos.
+- "+ Pistas separadas": escolha vários áudios (WAV/MP3/M4A/OGG/FLAC) ou um ZIP. O nome de cada
+  arquivo vira o nome da pista. Um .lrc ou .txt/.cho dentro do ZIP vira letra/cifra.
+- "+ Playback inteiro": um áudio por música (pode escolher vários de uma vez).
+- Mixer: volume, M (mudo), S (solo), Mono, e saída por pista: L / C / R ou o slider de pan.
+  Ex.: Click e Guia no L (fone/in-ear) e a banda no R (mesa). Use um cabo P2 estéreo > 2 P10
+  ou uma interface/divisor para separar L e R. O "Mono" do Master junta tudo (desfaz a separação).
+- Preset padrão (Ajustes): pistas com "click", "guia", "cue"... vão para o L ao importar.
+  "Tornar padrão" (no Mixer) transforma o mix atual em regras pelo nome das pistas.
+- Tom: ½ em ½ tom (±6). Velocidade 50–150%. Os dois são independentes e afetam todas as pistas juntas.
+- Letra/Cifra > Editar: cole a letra (texto ou .lrc) e/ou a cifra (estilo Cifra Club, acordes em
+  cima da letra, ou ChordPro [C]). Se só colar a cifra, a letra sai dela.
+  "Sincronizar": a música toca e você toca em MARCAR (ou Enter) no começo de cada linha.
+  Tocar numa linha pula a música para ela. "Atraso" (⚙) ajusta ±0,25 s.
+  Capotraste, sustenido/bemol e "ajuste da cifra" ficam no ⚙.
+- Partes: com a música tocando, toque em "+ Refrão" etc. no momento certo. Botão Loop repete a parte.
+- Repertórios: monte a ordem do show; "Modo Palco" = tela cheia, tela sempre ligada, letra grande,
+  contagem antes de começar, próxima música visível, segue sozinho para a próxima.
+- Pedal Bluetooth/teclado (padrão): Espaço = tocar/pausar; PageDown/PageUp = próxima/anterior música;
+  → / ← = próxima/anterior parte; ↑/↓ = rolar texto; Enter = marcar linha (Sincronizar).
+  Dá para trocar em Ajustes > Pedal (aperte "Definir" e pise no pedal).
+- Fone Bluetooth atrasa o som: ajuste "Compensação de atraso" em Ajustes para a letra bater.
+- Backup: Ajustes > "Exportar backup completo (.zip)" leva áudios, letras, cifras, mixes e repertórios.
+  Guarde no Drive/PC. "Importar backup" restaura (inclusive em outro aparelho).
+
+-------------------------------------------------------------
+4) LIMITES E DICAS
+-------------------------------------------------------------
+- Memória: as pistas ficam decodificadas na memória enquanto a música está aberta
+  (cerca de 5 MB por minuto por pista mono, 10 MB se estéreo). Ex.: 8 pistas estéreo de 5 min ≈ 420 MB.
+  Em celular mais simples, ligue em Ajustes "Importar/abrir pistas em mono" (metade da memória)
+  e desligue "Pré-carregar a próxima música".
+- Tom/velocidade usam o algoritmo SoundTouch (WSOLA). Com tom 0 e 100% o áudio sai sem processamento.
+  Mudanças grandes (ex.: ±6 tons ou 50%) deixam o som com "cara" de processado — é normal desse método.
+- O acorde "agora/depois" grandão é estimado pela posição do acorde na linha sincronizada (aproximado).
+- Separação de MP3 em pistas por IA (Demucs) NÃO está nesta versão — ficou para a próxima.
+- Para mudar o nome do app: js/config.js (APP_NAME) e manifest.webmanifest (name/short_name).
+
+Licenças de terceiros (pasta vendor/): SoundTouchJS (LGPL-2.1) e fflate (MIT). Ver vendor/LEIA-LICENCAS.txt.
+Nenhuma música protegida acompanha o app; a demo é 100% sintetizada pelo próprio app.

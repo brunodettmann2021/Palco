@@ -1,0 +1,185 @@
+// Modelo de música, gravação, carregamento no motor e pré-carregamento.
+import { db, uid } from './db.js';
+import { S, engine, busy, toast } from './ui.js';
+import { applyPreset, trackColor, mimeFor } from './importer.js';
+import { parseLRC } from './lyrics.js';
+import { parseChart } from './chords.js';
+
+export function newSong(f) {
+  return Object.assign({
+    id: uid('song'), title: 'Nova música', artist: '', key: '', bpm: 0, beats: 4,
+    tracks: [], master: { gain: 1, mono: false },
+    metro: { enabled: false, offset: 0, gain: 0.8, pan: -1 },
+    countInBars: 1, pitch: 0, tempo: 1, capo: 0, accPref: 'auto', chartShift: 0,
+    view: 'both', lyricOffset: 0, lyrics: null, chart: null, sections: [], mixes: [],
+    createdAt: Date.now(), updatedAt: Date.now()
+  }, f || {});
+}
+
+export function newTrack(name, fileId) {
+  return { id: uid('trk'), name, fileId, gain: 1, pan: 0, mute: false, solo: false, mono: false, color: trackColor(name) };
+}
+
+export async function refreshLists() {
+  S.songs = (await db.all('songs')).sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
+  S.setlists = (await db.all('setlists')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export async function saveSong(song) {
+  song.updatedAt = Date.now();
+  await db.put('songs', JSON.parse(JSON.stringify(song)));
+  const i = S.songs.findIndex(s => s.id === song.id);
+  if (i >= 0) S.songs[i] = song; else S.songs.push(song);
+}
+let saveT = 0;
+export function saveSongSoon(song) {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => saveSong(song || S.song).catch(e => toast('Erro ao salvar: ' + e.message)), 500);
+}
+
+export async function storeFile(name, blob) {
+  const id = uid('file');
+  await db.put('files', { id, name, type: blob.type || mimeFor(name), size: blob.size, blob });
+  return id;
+}
+
+export async function createSong(opts) {
+  const song = newSong({ title: opts.title || 'Nova música', artist: opts.artist || '', key: opts.key || '', bpm: +opts.bpm || 0, beats: +opts.beats || 4 });
+  for (let i = 0; i < opts.audio.length; i++) {
+    const a = opts.audio[i];
+    const fid = await storeFile(a.name, a.blob);
+    song.tracks.push(newTrack((opts.names && opts.names[i]) || a.name, fid));
+  }
+  if (opts.applyPreset !== false && S.settings.preset && S.settings.preset.apply) applyPreset(song.tracks, S.settings.preset);
+  if (opts.lrcText) setLyricsFromText(song, opts.lrcText);
+  if (opts.chartText) setChartFromText(song, opts.chartText);
+  if (opts.sections) song.sections = opts.sections.map(s => ({ id: uid('sec'), name: s.name, t: s.t }));
+  if (opts.chartRows) song.chart = { raw: opts.chartRaw || '', rows: opts.chartRows };
+  if (opts.metro) Object.assign(song.metro, opts.metro);
+  await saveSong(song);
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  return song;
+}
+
+// mantém os tempos se o texto mudou pouco (mesma quantidade de linhas cronometráveis)
+export function setLyricsFromText(song, text) {
+  const p = parseLRC(text);
+  if (!p.lines.length) { song.lyrics = null; return; }
+  const old = song.lyrics ? song.lyrics.lines.filter(l => l.text) : [];
+  if (!p.timed) {
+    const nw = p.lines.filter(l => l.text);
+    if (old.length === nw.length) nw.forEach((l, i) => { l.t = old[i].t; });
+  }
+  song.lyrics = { lines: p.lines };
+}
+
+export function setChartFromText(song, text) {
+  if (!text || !text.trim()) { song.chart = null; return; }
+  const p = parseChart(text);
+  const timeable = (r) => r.type === 'line' && (r.lyric.trim() || r.chords.some(c => !c.raw));
+  const old = song.chart ? song.chart.rows.filter(timeable) : [];
+  const nw = p.rows.filter(timeable);
+  if (old.length && old.length === nw.length) nw.forEach((r, i) => { r.t = old[i].t; });
+  song.chart = { raw: text, rows: p.rows };
+  if (p.meta.title && (!song.title || song.title === 'Nova música')) song.title = p.meta.title;
+  if (p.meta.artist && !song.artist) song.artist = p.meta.artist;
+  if (p.meta.key && !song.key) song.key = p.meta.key;
+}
+
+export function trackParams(t) { return { id: t.id, gain: t.gain, pan: t.pan, mute: t.mute, solo: t.solo, mono: t.mono }; }
+export function metroCfg(song) {
+  const m = song.metro || {};
+  return { enabled: !!m.enabled, bpm: song.bpm || 120, beats: song.beats || 4, offset: m.offset || 0, gain: m.gain != null ? m.gain : 0.8, pan: m.pan != null ? m.pan : -1 };
+}
+export function applyEngine(song) {
+  engine.setTempo(song.tempo || 1);
+  engine.setPitch(song.pitch || 0);
+  engine.setMaster({ gain: song.master.gain, mono: song.master.mono });
+  engine.setMetro(metroCfg(song));
+  engine.setLoop(null, null);
+}
+
+export async function decodeSong(song, progress) {
+  const out = [];
+  let i = 0;
+  for (const t of song.tracks) {
+    i++;
+    progress && progress(`Carregando “${t.name}” (${i}/${song.tracks.length})…`);
+    const f = await db.get('files', t.fileId);
+    if (!f) { t.error = 'arquivo ausente'; continue; }
+    try {
+      const d = await engine.decodeBlob(f.blob, S.settings.forceMono);
+      t.error = null; t.stereo = !d.mono;
+      out.push({ id: t.id, ch: d.ch, len: d.len });
+    } catch (e) {
+      t.error = 'formato não suportado';
+      console.warn('decode', t.name, e);
+    }
+  }
+  return out;
+}
+
+export async function loadSong(id) {
+  const song = S.songs.find(s => s.id === id) || await db.get('songs', id);
+  if (!song) throw new Error('Música não encontrada');
+  engine.pause();
+  await engine.init();
+  let decoded;
+  if (S.prefetch && S.prefetch.id === id) {
+    busy('Abrindo ' + song.title + '…');
+    try { decoded = await S.prefetch.promise; } catch (e) { decoded = null; }
+    S.prefetch = null;
+  } else S.prefetch = null;
+  if (!decoded) decoded = await decodeSong(song, (m) => busy(m));
+  busy(null);
+  engine.load(song.id, decoded, song.tracks.map(trackParams));
+  applyEngine(song);
+  S.song = song; S.loop = null; S.sync = null;
+  const bad = song.tracks.filter(t => t.error);
+  if (bad.length) toast('Não consegui abrir: ' + bad.map(t => t.name + ' (' + t.error + ')').join(', '), 5000);
+  if ('mediaSession' in navigator) {
+    try { navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.artist || '' }); } catch (e) {}
+  }
+  setTimeout(prefetchNext, 1500);
+  return song;
+}
+
+export function nextInSetlist(delta) {
+  const c = S.setlistCtx;
+  if (!c) return null;
+  const sl = S.setlists.find(s => s.id === c.id);
+  if (!sl) return null;
+  const j = c.idx + (delta || 1);
+  if (j < 0 || j >= sl.songIds.length) return null;
+  return { idx: j, id: sl.songIds[j], song: S.songs.find(s => s.id === sl.songIds[j]) };
+}
+
+export function prefetchNext() {
+  if (!S.settings.prefetch) return;
+  const n = nextInSetlist(1);
+  if (!n || !n.song || (S.prefetch && S.prefetch.id === n.id) || n.id === (S.song && S.song.id)) return;
+  const p = decodeSong(n.song);
+  S.prefetch = { id: n.id, promise: p };
+  p.catch(() => { if (S.prefetch && S.prefetch.promise === p) S.prefetch = null; });
+}
+
+export async function deleteSong(id) {
+  const song = S.songs.find(s => s.id === id);
+  if (!song) return;
+  const used = new Set();
+  S.songs.filter(s => s.id !== id).forEach(s => s.tracks.forEach(t => used.add(t.fileId)));
+  for (const t of song.tracks) if (!used.has(t.fileId)) await db.del('files', t.fileId);
+  await db.del('songs', id);
+  for (const sl of S.setlists) {
+    if (sl.songIds.includes(id)) { sl.songIds = sl.songIds.filter(x => x !== id); await db.put('setlists', sl); }
+  }
+  S.songs = S.songs.filter(s => s.id !== id);
+  if (S.song && S.song.id === id) { engine.unload(); S.song = null; }
+}
+
+export function currentSection(song, t) {
+  const secs = (song.sections || []).slice().sort((a, b) => a.t - b.t);
+  let cur = -1;
+  for (let i = 0; i < secs.length; i++) if (secs[i].t <= t + 0.05) cur = i;
+  return { secs, cur };
+}

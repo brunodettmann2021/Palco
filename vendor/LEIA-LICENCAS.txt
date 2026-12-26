@@ -1,0 +1,12 @@
+Bibliotecas de terceiros incluídas (sem alterações), usadas localmente (sem CDN):
+
+soundtouch.js — SoundTouchJS v0.3.0 (npm "soundtouchjs")
+  Copyright (c) Olli Parviainen, Ryan Berdeen, Jakub Fiala, Steve 'Cutter' Blades
+  Licença: GNU LGPL 2.1 (ver LICENSE-soundtouchjs.txt). Código-fonte: https://github.com/cutterbl/SoundTouchJS
+  Está em arquivo separado e pode ser trocado por outra versão sem mexer no resto do app.
+
+fflate.js — fflate v0.8.4 (build ESM para navegador)
+  Copyright (c) Arjun Barrett. Licença: MIT (ver LICENSE-fflate.txt).
+  Usado para ler/gerar arquivos .zip (importação e backup).
+
+O restante do código (js/, css/, index.html, sw.js) foi escrito para este app.
