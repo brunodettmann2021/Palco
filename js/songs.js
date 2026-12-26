@@ -153,7 +153,7 @@ async function touchPcm(key, size) {
 }
 async function trimPcm() {
   let cap = 4 * 1024 * 1024 * 1024;
-  try { if (navigator.storage && navigator.storage.estimate) { const q = (await navigator.storage.estimate()).quota || 0; if (q) cap = q * 0.6; } } catch (e) {}
+  try { if (navigator.storage && navigator.storage.estimate) { const q = (await navigator.storage.estimate()).quota || 0; if (q) { const per = navigator.storage.persisted ? await navigator.storage.persisted() : false; cap = q * (per ? 0.5 : 0.2); } } } catch (e) {}
   const keys = Object.keys(pcmIdx).sort((a, b) => pcmIdx[a].used - pcmIdx[b].used);
   let total = keys.reduce((a, k) => a + (pcmIdx[k].size || 0), 0);
   for (const k of keys) {

@@ -48,6 +48,14 @@ NOVIDADES DA 1.2.0 — SEPARAR PISTAS POR IA
 - As pistas saem em MP3 192 kbps (cabem no GitHub). Depois é só enviar pro GitHub e tocar no celular.
 - Modelo: HTDemucs 6 fontes (Meta, licença MIT). Bateria e baixo saem juntos porque você pediu assim.
 
+SE AS MÚSICAS SUMIREM (1.2.0)
+- Quando o celular fica com pouco espaço, o Chrome pode apagar os dados de sites
+  "não persistentes". O app agora pede para ser persistente ao abrir; instalando o app
+  (Ajustes > Instalar) o Android costuma liberar isso. Em Ajustes aparece se está persistente.
+- Se a biblioteca abrir vazia e houver músicas no GitHub, o app restaura tudo sozinho.
+- Os repertórios agora também vão para o GitHub (musicas/repertorios.json) e voltam junto.
+- Se os dados forem apagados, o token também some: cole de novo em GitHub para voltar a enviar.
+
 TROCA DE MÚSICA RÁPIDA (1.2.0)
 - A 1ª vez que uma música abre, o app "prepara" o áudio e guarda pronto no aparelho.
   Da 2ª vez em diante ela abre na hora (antes decodificava tudo de novo toda vez).

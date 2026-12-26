@@ -11,7 +11,7 @@ import { togglePlay, nextPart, prevPart, showSong, updateNextSong, startSync, ma
 const btn = (label, onclick, cls, title) => h('button' + (cls ? '.' + cls : ''), { onclick, title: title || '' }, label);
 
 // ---------------- repertórios ----------------
-async function saveSetlist(sl) { sl.updatedAt = Date.now(); await db.put('setlists', sl); }
+async function saveSetlist(sl) { sl.updatedAt = Date.now(); await db.put('setlists', sl); try { (await import('./github.js')).autoPush('__repertorios__'); } catch (e) {} }
 
 export function renderSetlists() {
   const root = $('#v-setlists');

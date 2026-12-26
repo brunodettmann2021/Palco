@@ -171,6 +171,8 @@ async function doPush(songIds, onProgress, removeIds) {
     await db.setKV('ghShas', shaCache);
     index.sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
     await add(ROOT + '/index.json', jsonBlob(index), 'lista de músicas');
+    const sls = (S.setlists || []).map(x => ({ id: x.id, name: x.name, songIds: x.songIds, gap: x.gap, autoNext: x.autoNext, updatedAt: x.updatedAt || 0, createdAt: x.createdAt || 0 }));
+    await add(ROOT + '/repertorios.json', jsonBlob(sls), 'repertórios');
     if (!entries.length) return { sent: 0, skipped };
     onProgress('Salvando no GitHub…');
     const tree = await gh(`${repoPath()}/git/trees`, { method: 'POST', body: baseTree ? { base_tree: baseTree, tree: entries } : { tree: entries } });
@@ -237,6 +239,20 @@ export async function pullSongs(ids, head, onProgress) {
     await db.put('songs', song);
   }
   await db.setKV('ghLastSync', Date.now());
+  return n;
+}
+
+// repertórios: junta com os do aparelho (fica o mais novo de cada)
+export async function pullSetlists(head) {
+  head = head || await headCommit();
+  if (!head) return 0;
+  const list = await readJson(ROOT + '/repertorios.json', head).catch(() => null);
+  if (!Array.isArray(list)) return 0;
+  let n = 0;
+  for (const r of list) {
+    const have = await db.get('setlists', r.id);
+    if (!have || (r.updatedAt || 0) > (have.updatedAt || 0)) { await db.put('setlists', Object.assign({}, have || {}, r)); n++; }
+  }
   return n;
 }
 

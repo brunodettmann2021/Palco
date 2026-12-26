@@ -91,7 +91,7 @@ async function songMenu(s) {
     if (!S.setlists.length) { toast('Crie um repertório primeiro (aba Repertórios).'); return; }
     const id = await choiceDlg('Adicionar a…', null, S.setlists.map(x => ({ label: x.name, value: x.id })));
     const sl = S.setlists.find(x => x.id === id);
-    if (sl) { sl.songIds.push(s.id); sl.updatedAt = Date.now(); await db.put('setlists', sl); toast('Adicionada a “' + sl.name + '”.'); }
+    if (sl) { sl.songIds.push(s.id); sl.updatedAt = Date.now(); await db.put('setlists', sl); cloud.autoPush('__repertorios__'); toast('Adicionada a “' + sl.name + '”.'); }
   }
   if (v === 'del' && await confirmDlg('Excluir “' + s.title + '” e seus áudios deste aparelho?', 'Excluir', true)) {
     await deleteSong(s.id); renderLibrary();
@@ -271,6 +271,13 @@ async function refreshCloudBanner(force) {
   const upd = cloudState.list.filter(x => local.has(x.id) && (x.updatedAt || 0) > (local.get(x.id).updatedAt || 0) + 1000);
   cloudBanner.innerHTML = '';
   if (!news.length && !upd.length) { cloudBanner.hidden = true; return; }
+  // aparelho vazio (o navegador apagou os dados?): restaura sozinho do GitHub
+  if (!S.songs.length && news.length && !S.autoRestored) {
+    S.autoRestored = true;
+    toast('Biblioteca vazia neste aparelho: restaurando suas músicas do GitHub…', 5000);
+    cloudPull(news.map(x => x.id));
+    return;
+  }
   cloudBanner.hidden = false;
   cloudBanner.append(h('span', '☁ No GitHub: ' + [news.length ? news.length + (news.length === 1 ? ' música nova' : ' músicas novas') : '', upd.length ? upd.length + ' atualizada' + (upd.length === 1 ? '' : 's') : ''].filter(Boolean).join(' e ')),
     btn('Baixar', () => cloudPull(news.concat(upd).map(x => x.id)), 'primary sm'));
@@ -280,6 +287,7 @@ async function cloudPull(ids) {
   busy('Baixando do GitHub…');
   try {
     const n = await cloud.pullSongs(ids, cloudState && cloudState.head, busy);
+    await cloud.pullSetlists(cloudState && cloudState.head).catch(() => 0);
     await refreshLists(); busy(null);
     toast(n + (n === 1 ? ' música baixada.' : ' músicas baixadas.'));
     if (S.view === 'library') renderLibrary();
@@ -370,7 +378,7 @@ function renderSettings() {
   const storageInfo = h('span.muted', 'calculando…');
   if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => {
     storageInfo.textContent = `Usado ${(e.usage / 1048576).toFixed(0)} MB de ~${(e.quota / 1048576 / 1024).toFixed(1)} GB disponíveis`;
-    if (navigator.storage.persisted) navigator.storage.persisted().then(p => { storageInfo.textContent += p ? ' · armazenamento persistente ✓' : ' · não persistente'; });
+    if (navigator.storage.persisted) navigator.storage.persisted().then(p => { storageInfo.textContent += p ? ' · armazenamento persistente ✓' : ' · NÃO persistente: o navegador pode apagar as músicas quando faltar espaço. Instale o app (abaixo) e libere espaço no celular.'; });
   });
   root.append(
     h('div.view-head', h('h2', 'Ajustes')),
@@ -548,6 +556,8 @@ async function boot() {
     await loadSettings();
     await refreshLists();
   } catch (e) { toast('Erro ao abrir o banco de dados local: ' + e.message, 6000); }
+  // pede ao navegador para NÃO apagar os dados do app quando faltar espaço
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(ok => { S.persisted = ok; }); } catch (e) {}
   initPlayer();
   go('library');
   window.addEventListener('palco-cloud', (e) => { if (e.detail && e.detail.error) toast('GitHub: ' + e.detail.error, 5000); else { toast('☁ Salvo no GitHub'); cloudState = null; } });
