@@ -198,7 +198,8 @@ export async function exportSongs(ids, name) {
 // ---------------- separação por IA ----------------
 function aiInfo() {
   return [h('p', 'A IA separa a música em: ', h('b', 'Click'), ' (gerado pelo BPM), ', h('b', 'Bateria e Baixo'), ', ', h('b', 'Voz'), ', ', h('b', 'Violão/Guitarra'), ' e ', h('b', 'Outros'), ' (teclado, cordas, sanfona, efeitos).'),
-    h('p.hint', 'Roda tudo neste aparelho, sem enviar a música para ninguém. Na primeira vez baixa o modelo (124 MB) e guarda. Leva alguns minutos por música: bem mais rápido no PC (Chrome) do que no celular. Depois é só enviar pro GitHub e tocar no celular.')];
+    h('p.hint', 'Roda tudo neste aparelho, sem enviar a música para ninguém. Na primeira vez baixa o modelo (124 MB) e guarda. Leva alguns minutos por música: bem mais rápido no PC (Chrome) do que no celular. Depois é só enviar pro GitHub e tocar no celular.'),
+    ...(/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? [h('p.warn', '⚠ No celular a IA precisa de muita memória (mais de 1,5 GB) e o navegador pode fechar a página no meio. O recomendado é separar no PC e baixar aqui pelo GitHub. Feche outros apps se for tentar.')] : [])];
 }
 async function aiImportFlow() {
   const f = await pickFiles({ accept: 'audio/*,.mp3,.wav,.m4a,.ogg,.flac' });

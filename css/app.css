@@ -309,3 +309,4 @@ button.st-play.on { background: var(--acc); }
 .cloud-list .check { align-items: flex-start; }
 details summary { cursor: pointer; color: var(--acc); margin: 8px 0; }
 details ol { padding-left: 20px; }
+.warn { background: #3a2a0a; border: 1px solid #a0761a; color: #ffd98a; border-radius: 10px; padding: 10px 12px; font-size: .92em; }

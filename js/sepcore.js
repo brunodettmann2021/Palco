@@ -25,8 +25,10 @@ export async function separate(ort, session, L, R, onProgress, opts = {}) {
   const w = makeWeight(SEG, Math.max(1, ov));
   // grupos: junta fontes numa mesma pista (ex.: bateria+baixo). Padrão: uma pista por fonte.
   const groups = opts.groups || SOURCES.map((_, i) => [i]);
-  const out = groups.map(() => [new Float32Array(N), new Float32Array(N)]);
-  const wsum = new Float32Array(N);
+  const sink = opts.sink || null;     // modo "fluxo": entrega cada trecho pronto e não guarda a música inteira
+  const BUF = sink ? SEG : N;
+  const out = groups.map(() => [new Float32Array(BUF), new Float32Array(BUF)]);
+  const wsum = new Float32Array(BUF);
   const starts = [];
   for (let s = 0; s < N; s += step) { starts.push(s); if (s + SEG >= N) break; }
   // normalização como no demucs (média/desvio do mono)
@@ -38,6 +40,7 @@ export async function separate(ort, session, L, R, onProgress, opts = {}) {
   for (let k = 0; k < starts.length; k++) {
     if (opts.cancelled && opts.cancelled()) throw new Error('Cancelado');
     const s = starts[k];
+    const o = sink ? 0 : s;            // posição no acumulador
     const len = Math.min(SEG, N - s);
     buf.fill(0);
     for (let i = 0; i < len; i++) { buf[i] = (L[s + i] - mean) / std; buf[SEG + i] = (R[s + i] - mean) / std; }
@@ -50,15 +53,29 @@ export async function separate(ort, session, L, R, onProgress, opts = {}) {
         const baseL = (src * 2) * SEG, baseR = (src * 2 + 1) * SEG;
         for (let i = 0; i < len; i++) {
           const ww = w[i];
-          oL[s + i] += (y[baseL + i] * std) * ww;
-          oR[s + i] += (y[baseR + i] * std) * ww;
+          oL[o + i] += (y[baseL + i] * std) * ww;
+          oR[o + i] += (y[baseR + i] * std) * ww;
         }
       }
     }
-    for (let i = 0; i < len; i++) wsum[s + i] += w[i];
+    for (let i = 0; i < len; i++) wsum[o + i] += w[i];
     try { res[outName].dispose && res[outName].dispose(); } catch (e) {}
+    if (sink) {
+      const last = k === starts.length - 1;
+      const ready = last ? len : (starts[k + 1] - s);
+      const chunks = out.map(([oL, oR]) => {
+        const a = new Float32Array(ready), b = new Float32Array(ready);
+        for (let i = 0; i < ready; i++) { const d = wsum[i] || 1; a[i] = oL[i] / d; b[i] = oR[i] / d; }
+        return [a, b];
+      });
+      // desloca o que sobrou (a parte que ainda vai receber a próxima janela)
+      for (const [oL, oR] of out) { oL.copyWithin(0, ready); oL.fill(0, SEG - ready); oR.copyWithin(0, ready); oR.fill(0, SEG - ready); }
+      wsum.copyWithin(0, ready); wsum.fill(0, SEG - ready);
+      await sink(chunks, s);
+    }
     onProgress && onProgress((k + 1) / starts.length, Date.now() - t0, k + 1, starts.length);
   }
+  if (sink) return null;
   for (let g = 0; g < groups.length; g++) {
     const [oL, oR] = out[g];
     for (let i = 0; i < N; i++) { const d = wsum[i] || 1; oL[i] /= d; oR[i] /= d; }
@@ -69,16 +86,29 @@ export async function separate(ort, session, L, R, onProgress, opts = {}) {
   return r;
 }
 
+// energia em quadros de 10 ms, acumulada aos poucos (para o modo fluxo)
+export class EnergyFrames {
+  constructor() { this.hop = 441; this.acc = 0; this.n = 0; this.frames = []; }
+  push(L, R) {
+    for (let i = 0; i < L.length; i++) {
+      const m = (L[i] + R[i]) * 0.5; this.acc += m * m;
+      if (++this.n === this.hop) { this.frames.push(this.acc); this.acc = 0; this.n = 0; }
+    }
+  }
+}
+
 // ---------- detecção de andamento (BPM) e do 1º tempo, a partir da bateria ----------
 export function detectBeat(L, R, sr) {
+  const ef = new EnergyFrames(); ef.push(L, R);
+  return detectBeatFromEnergy(ef.frames, sr);
+}
+export function detectBeatFromEnergy(energies, sr) {
   const hop = 441;                      // 10 ms
-  const frames = Math.floor(L.length / hop);
+  const frames = energies.length;
   const env = new Float32Array(frames);
   let prev = 0;
   for (let f = 0; f < frames; f++) {
-    let e = 0;
-    for (let i = f * hop, end = i + hop; i < end; i++) { const m = (L[i] + R[i]) * 0.5; e += m * m; }
-    e = Math.log(1e-9 + e);
+    const e = Math.log(1e-9 + energies[f]);
     env[f] = Math.max(0, e - prev); prev = e;
   }
   // tira a média móvel

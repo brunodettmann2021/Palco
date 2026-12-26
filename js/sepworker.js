@@ -1,6 +1,6 @@
 // Web Worker da separação por IA. Recebe o áudio (44,1 kHz, L/R), roda o HTDemucs 6 fontes
 // e devolve as pistas já em MP3: Click, Bateria e Baixo, Voz, Violão/Guitarra, Outros.
-import { separate, detectBeat, makeClickTrack, SOURCES } from './sepcore.js';
+import { separate, detectBeatFromEnergy, makeClickTrack, SOURCES, EnergyFrames } from './sepcore.js';
 
 const ORT_VER = '1.20.1';
 const ORT_BASE = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/`;
@@ -59,22 +59,24 @@ function lameLoad() {
   return fetch(new URL('../vendor/lame.min.js', import.meta.url)).then(r => r.text()).then(code => { (0, eval)(code); lame = self.lamejs; return lame; });
 }
 
-function toMp3(chs, sr, kbps) {
-  const enc = new lame.Mp3Encoder(chs.length, sr, kbps);
-  const n = chs[0].length, B = 1152 * 32;
-  const parts = [];
-  const i16 = chs.map(() => new Int16Array(B));
-  for (let i = 0; i < n; i += B) {
-    const m = Math.min(B, n - i);
-    for (let c = 0; c < chs.length; c++) {
-      const src = chs[c], dst = i16[c];
-      for (let j = 0; j < m; j++) { let v = src[i + j]; v = v > 1 ? 1 : v < -1 ? -1 : v; dst[j] = v * 32767; }
+// codificador MP3 que recebe a música aos pedaços
+class Mp3Stream {
+  constructor(chans, sr, kbps) { this.enc = new lame.Mp3Encoder(chans, sr, kbps); this.chans = chans; this.parts = []; this.i16 = []; }
+  push(chs) {
+    const n = chs[0].length, B = 1152 * 32;
+    for (let i = 0; i < n; i += B) {
+      const m = Math.min(B, n - i);
+      const conv = chs.slice(0, this.chans).map((src, c) => {
+        if (!this.i16[c] || this.i16[c].length < m) this.i16[c] = new Int16Array(B);
+        const dst = this.i16[c];
+        for (let j = 0; j < m; j++) { let v = src[i + j]; v = v > 1 ? 1 : v < -1 ? -1 : v; dst[j] = v * 32767; }
+        return dst.subarray(0, m);
+      });
+      const buf = this.chans === 2 ? this.enc.encodeBuffer(conv[0], conv[1]) : this.enc.encodeBuffer(conv[0]);
+      if (buf.length) this.parts.push(new Uint8Array(buf));
     }
-    const buf = chs.length === 2 ? enc.encodeBuffer(i16[0].subarray(0, m), i16[1].subarray(0, m)) : enc.encodeBuffer(i16[0].subarray(0, m));
-    if (buf.length) parts.push(new Uint8Array(buf));
   }
-  const f = enc.flush(); if (f.length) parts.push(new Uint8Array(f));
-  return new Blob(parts, { type: 'audio/mpeg' });
+  end() { const f = this.enc.flush(); if (f.length) this.parts.push(new Uint8Array(f)); const b = new Blob(this.parts, { type: 'audio/mpeg' }); this.parts = []; return b; }
 }
 
 self.onmessage = async (e) => {
@@ -86,12 +88,14 @@ self.onmessage = async (e) => {
     const L = m.L, R = m.R, sr = 44100;
     status('Preparando o motor de IA…');
     await loadOrt();
-    const bytes = await loadModelBytes();
+    let bytes = await loadModelBytes();
     status('Carregando o modelo…');
     const hasGpu = !!(self.navigator && navigator.gpu);
     session = null;
     if (hasGpu && m.gpu !== false) { try { session = await makeSession(bytes, true); } catch (err) { session = null; } }
     if (!session) session = await makeSession(bytes, false);
+    if (provider === 'wasm') bytes = null;   // libera 124 MB
+    await lameLoad();
     // grupos pedidos: bateria+baixo, voz, violão/guitarra, outros(+teclado)
     const idx = (n) => SOURCES.indexOf(n);
     const groups = [[idx('drums'), idx('bass')], [idx('vocals')], [idx('guitar')], [idx('other'), idx('piano')]];
@@ -102,32 +106,38 @@ self.onmessage = async (e) => {
       const mm = Math.floor(rest / 60), ss = rest % 60;
       status(`Separando com IA (${provider === 'webgpu' ? 'placa de vídeo' : 'processador'})… ${Math.round(p * 100)}% · faltam ~${mm ? mm + ' min ' : ''}${ss}s`, { pct: Math.round(p * 100) });
     };
-    let outs;
-    try {
-      outs = await separate(ort, session, L, R, onProg, { groups, cancelled: () => cancelled });
-    } catch (err) {
+    // vai gravando o MP3 de cada pista enquanto separa (gasta bem menos memória)
+    let encs, energy;
+    const run = async () => {
+      encs = groups.map(() => new Mp3Stream(2, sr, 192));
+      energy = new EnergyFrames();
+      await separate(ort, session, L, R, onProg, { groups, cancelled: () => cancelled,
+        sink: (chunks) => { chunks.forEach((c, g) => encs[g].push(c)); energy.push(chunks[0][0], chunks[0][1]); } });
+    };
+    try { await run(); }
+    catch (err) {
       if (provider === 'webgpu' && !cancelled) {
         status('A placa de vídeo não deu conta; usando o processador…');
+        try { await session.release(); } catch (e2) {}
+        if (!bytes) bytes = await loadModelBytes();
         session = await makeSession(bytes, false);
-        outs = await separate(ort, session, L, R, onProg, { groups, cancelled: () => cancelled });
+        bytes = null;
+        await run();
       } else throw err;
     }
+    bytes = null;
     try { await session.release(); } catch (err) {}
     session = null;
     status('Calculando o andamento (BPM)…');
-    const beat = m.bpm ? { bpm: m.bpm, offset: m.offset || 0 } : detectBeat(outs[0][0], outs[0][1], sr);
-    await lameLoad();
+    const beat = m.bpm ? { bpm: m.bpm, offset: m.offset || 0 } : detectBeatFromEnergy(energy.frames, sr);
     const files = [];
     if (beat && beat.bpm) {
       status('Gerando o click…');
       const click = makeClickTrack(L.length, sr, beat.bpm, beat.offset, m.beats || 4);
-      files.push({ name: 'Click.mp3', track: 'Click', blob: toMp3([click], sr, 96) });
+      const ce = new Mp3Stream(1, sr, 96); ce.push([click]);
+      files.push({ name: 'Click.mp3', track: 'Click', blob: ce.end() });
     }
-    for (let g = 0; g < outs.length; g++) {
-      status(`Gravando “${names[g]}” em MP3 (${g + 1}/${outs.length})…`);
-      files.push({ name: names[g] + '.mp3', track: names[g], blob: toMp3(outs[g], sr, 192) });
-      outs[g] = null;
-    }
+    for (let g = 0; g < encs.length; g++) files.push({ name: names[g] + '.mp3', track: names[g], blob: encs[g].end() });
     post({ type: 'done', files, bpm: beat ? beat.bpm : 0, offset: beat ? beat.offset : 0, provider });
   } catch (err) {
     post({ type: 'error', msg: err && err.message ? err.message : String(err) });
