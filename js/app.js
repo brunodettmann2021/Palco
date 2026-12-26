@@ -2,7 +2,7 @@
 import { APP_NAME, APP_VERSION } from './config.js';
 import { S, engine, h, $, $$, toast, busy, modal, confirmDlg, promptDlg, choiceDlg, pickFiles, panLabel, setWake, DEFAULT_SETTINGS, DEFAULT_KEYMAP, ACTION_LABELS } from './ui.js';
 import { db } from './db.js';
-import { refreshLists, createSong, loadSong, deleteSong, saveSong, storeFile, newTrack } from './songs.js';
+import { refreshLists, createSong, loadSong, deleteSong, saveSong, storeFile, newTrack, prepareSongs, preparedFiles } from './songs.js';
 import { expandFiles, trackNames, guessTitle, DEFAULT_PRESET } from './importer.js';
 import { buildDemo } from './demo.js';
 import { exportBackup, importBackup, downloadBlob } from './backup.js';
@@ -56,9 +56,12 @@ function renderLibrary() {
       btn(h('span', h('b', '+ Pasta'), h('small', 'pasta com as pistas')), () => importFlow('dir'), 'imp'),
       btn(h('span', h('b', '♪ Música demo'), h('small', 'sintetizada, para testar')), createDemo, 'imp'),
       btn(h('span', h('b', '✦ Separar por IA'), h('small', 'MP3 → click, bateria+baixo, voz, violão, resto')), aiImportFlow, 'imp'),
-      btn(h('span', h('b', '☁ GitHub'), h('small', 'baixar / enviar músicas')), cloudDialog, 'imp')),
+      btn(h('span', h('b', '☁ GitHub'), h('small', 'baixar / enviar músicas')), cloudDialog, 'imp'),
+      btn(h('span', h('b', '⚡ Preparar todas'), h('small', 'deixa todas abrindo na hora')), async () => { await prepareSongs(S.songs.map(x => x.id), 'Preparando'); renderLibrary(); }, 'imp')),
     cloudBanner, search, list);
   refreshCloudBanner();
+  let ready = new Set();
+  preparedFiles().then(r => { ready = r; drawList(); }).catch(() => {});
   function drawList() {
     list.innerHTML = '';
     const f = filter.trim().toLowerCase();
@@ -67,7 +70,7 @@ function renderLibrary() {
     songs.forEach(s => list.append(h('div.card' + (S.song && S.song.id === s.id ? '.cur' : ''), { onclick: () => openSong(s.id) },
       h('div.card-main', h('b', s.title), h('span.muted',
         [s.artist, s.tracks.length + (s.tracks.length === 1 ? ' pista' : ' pistas'), s.key ? 'Tom ' + transposeKey(s.key, s.pitch || 0, s.accPref) : '', s.bpm ? s.bpm + ' BPM' : '',
-          (s.chart ? 'cifra' : s.lyrics ? 'letra' : '')].filter(Boolean).join(' · '))),
+          (s.chart ? 'cifra' : s.lyrics ? 'letra' : ''), (s.tracks.length && s.tracks.every(t => ready.has(t.fileId)) ? '⚡ pronta' : '')].filter(Boolean).join(' · '))),
       btn('⋮', (e) => { e.stopPropagation(); songMenu(s); }, 'icon'))));
   }
   drawList();

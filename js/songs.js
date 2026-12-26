@@ -1,6 +1,6 @@
 // Modelo de música, gravação, carregamento no motor e pré-carregamento.
 import { db, uid } from './db.js';
-import { S, engine, busy, toast } from './ui.js';
+import { S, engine, busy, toast, h, $, setWake } from './ui.js';
 import { applyPreset, trackColor, mimeFor } from './importer.js';
 import { parseLRC } from './lyrics.js';
 import { parseChart } from './chords.js';
@@ -152,8 +152,8 @@ async function touchPcm(key, size) {
   pcmSaveT = setTimeout(() => db.setKV('pcmIndex', pcmIdx).catch(() => {}), 1000);
 }
 async function trimPcm() {
-  let cap = 2.5 * 1024 * 1024 * 1024;
-  try { if (navigator.storage && navigator.storage.estimate) { const q = (await navigator.storage.estimate()).quota || 0; if (q) cap = Math.min(cap, q * 0.3); } } catch (e) {}
+  let cap = 4 * 1024 * 1024 * 1024;
+  try { if (navigator.storage && navigator.storage.estimate) { const q = (await navigator.storage.estimate()).quota || 0; if (q) cap = q * 0.6; } } catch (e) {}
   const keys = Object.keys(pcmIdx).sort((a, b) => pcmIdx[a].used - pcmIdx[b].used);
   let total = keys.reduce((a, k) => a + (pcmIdx[k].size || 0), 0);
   for (const k of keys) {
@@ -162,6 +162,44 @@ async function trimPcm() {
     delete pcmIdx[k];
     await db.del('pcm', k).catch(() => {});
   }
+}
+
+// fileIds já preparados (para mostrar "pronta" na lista)
+export async function preparedFiles() {
+  if (!pcmIdx) pcmIdx = (await db.getKV('pcmIndex', null)) || {};
+  return new Set(Object.keys(pcmIdx).map(k => k.split('|')[0]));
+}
+
+// Prepara várias músicas de uma vez, com janela de progresso e botão de parar.
+export async function prepareSongs(ids, title) {
+  await engine.init();
+  const list = ids.map(id => S.songs.find(s => s.id === id)).filter(Boolean);
+  const todo = [];
+  for (const s of list) if (!(await isSongCached(s))) todo.push(s);
+  if (!todo.length) { toast('Todas já estão prontas ✓ (abrem na hora).'); return 0; }
+  let stop = false, done = 0;
+  const show = (msg) => {
+    busy(msg);
+    const box = $('#busy .busy-box');
+    if (box) box.append(h('p.hint', 'Pode deixar a tela parada. Cada música só é preparada uma vez.'), h('button.danger.sm', { onclick: () => { stop = true; } }, 'Parar'));
+  };
+  try { await setWake(true); } catch (e) {}
+  const t0 = Date.now();
+  for (let i = 0; i < todo.length && !stop; i++) {
+    const s = todo[i];
+    let eta = '';
+    if (i) { const r = Math.round((Date.now() - t0) / i * (todo.length - i) / 1000); eta = ` · faltam ~${r >= 60 ? Math.floor(r / 60) + ' min ' : ''}${r % 60}s`; }
+    show(`${title || 'Preparando músicas'}: ${i + 1} de ${todo.length}${eta}\n${s.title}`);
+    while (engine.playing && !stop) await new Promise(r => setTimeout(r, 1000));
+    try { await decodeSong(s, null); done++; } catch (e) {}
+    await new Promise(r => setTimeout(r, 0));
+  }
+  busy(null);
+  if (!engine.playing) setWake(false).catch(() => {});
+  let space = '';
+  try { const e = await navigator.storage.estimate(); space = ` · espaço usado: ${(e.usage / 1073741824).toFixed(1)} GB de ${(e.quota / 1073741824).toFixed(0)} GB`; } catch (e) {}
+  toast(`${done} música${done === 1 ? '' : 's'} pronta${done === 1 ? '' : 's'} para abrir na hora${space}`, 6000);
+  return done;
 }
 
 export async function isSongCached(song) {

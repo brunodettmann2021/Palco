@@ -54,7 +54,13 @@ TROCA DE MÚSICA RÁPIDA (1.2.0)
 - Ao abrir um repertório, o app prepara sozinho todas as músicas dele enquanto nada
   está tocando. Dica: antes do show, abra o repertório no Modo Palco e espere uns minutos
   parado; depois a troca entre músicas fica quase instantânea.
-- O cache usa até ~2,5 GB (o que foi usado há mais tempo é apagado sozinho).
+- Botão "⚡ Preparar todas" (em Músicas e em Repertórios) prepara tudo de uma vez, com
+  progresso e botão Parar. Em cada repertório tem "⚡ Preparar para o show".
+  Músicas prontas aparecem com "⚡ pronta" na lista.
+- Cada música preparada ocupa espaço (uns 100 a 200 MB, conforme o número de pistas).
+  O app usa até 60% do espaço que o navegador libera e apaga sozinho o que foi usado há mais tempo.
+  Dica: se suas pistas vão todas para um lado só (click L / banda R), ligue "Importar/abrir pistas em mono"
+  em Ajustes: gasta metade do espaço e da memória (prepare de novo depois de mudar).
 - Letras com acorde no meio da palavra não ficam mais quebradas ("J anaina").
 
 -------------------------------------------------------------

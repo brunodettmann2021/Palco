@@ -310,3 +310,4 @@ button.st-play.on { background: var(--acc); }
 details summary { cursor: pointer; color: var(--acc); margin: 8px 0; }
 details ol { padding-left: 20px; }
 .warn { background: #3a2a0a; border: 1px solid #a0761a; color: #ffd98a; border-radius: 10px; padding: 10px 12px; font-size: .92em; }
+.busy-box { flex-wrap: wrap; justify-content: center; } .busy-box > div:nth-child(2) { white-space: pre-line; } .busy-box .hint { flex-basis: 100%; margin: 4px 0 0; text-align: center; }

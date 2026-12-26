@@ -1,7 +1,7 @@
 // Repertórios (setlists) e Modo Palco.
 import { S, engine, h, $, $$, toast, modal, confirmDlg, promptDlg, setWake, busy, icon } from './ui.js';
 import { db, uid } from './db.js';
-import { loadSong, nextInSetlist, currentSection, refreshLists, saveSongSoon } from './songs.js';
+import { loadSong, nextInSetlist, currentSection, refreshLists, saveSongSoon, prepareSongs } from './songs.js';
 import { TextView } from './textview.js';
 import { transposeKey } from './chords.js';
 import { fmtTime } from './lyrics.js';
@@ -18,10 +18,13 @@ export function renderSetlists() {
   root.innerHTML = '';
   const sl = S.setlistOpen && S.setlists.find(s => s.id === S.setlistOpen);
   if (!sl) {
-    root.append(h('div.view-head', h('h2', 'Repertórios'), btn('+ Novo repertório', newSetlist, 'primary')));
+    root.append(h('div.view-head', h('h2', 'Repertórios'), h('div.row-wrap',
+      btn('⚡ Preparar todas', () => prepareSongs(S.songs.map(x => x.id), 'Preparando'), 'sm'),
+      btn('+ Novo repertório', newSetlist, 'primary'))));
     if (!S.setlists.length) root.append(h('p.muted', 'Crie um repertório (ex.: “Casamento sábado”) e adicione as músicas na ordem do show.'));
     S.setlists.forEach(s => root.append(h('div.card', { onclick: () => { S.setlistOpen = s.id; renderSetlists(); } },
       h('div.card-main', h('b', s.name), h('span.muted', s.songIds.length + ' músicas')),
+      btn('⚡', (e) => { e.stopPropagation(); prepareSongs(s.songIds.slice(), 'Preparando “' + s.name + '”'); }, 'icon', 'Preparar as músicas deste repertório'),
       btn('▶ Palco', (e) => { e.stopPropagation(); startSetlist(s, 0, true); }, 'accent'))));
     return;
   }
@@ -36,7 +39,8 @@ export function renderSetlists() {
       btn('Renomear', async () => { const n = await promptDlg('Renomear repertório', 'Nome', sl.name); if (n) { sl.name = n; await saveSetlist(sl); renderSetlists(); } }, 'sm')),
     h('div.row-wrap',
       btn('▶ Modo Palco', () => startSetlist(sl, 0, true), 'accent big'),
-      btn('Abrir no player', () => startSetlist(sl, 0, false))),
+      btn('Abrir no player', () => startSetlist(sl, 0, false)),
+      btn('⚡ Preparar para o show', () => prepareSongs(sl.songIds.slice(), 'Preparando “' + sl.name + '”'))),
     h('div.row-wrap',
       toggle('Seguir sozinho para a próxima', 'autoNext'),
       toggle('Já começar a tocar a próxima', 'autoPlay'),
