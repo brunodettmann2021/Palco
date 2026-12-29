@@ -5,6 +5,8 @@ import { applyPreset, trackColor, mimeFor } from './importer.js';
 import { parseLRC } from './lyrics.js';
 import { parseChart } from './chords.js';
 import { autoPush } from './github.js';
+import { writeSongSoon } from './folders.js';
+import * as localfs from './localfs.js';
 
 export function newSong(f) {
   return Object.assign({
@@ -27,10 +29,12 @@ export async function refreshLists() {
 }
 
 export async function saveSong(song) {
+  if (!song || song.reaperTemp) return;
   song.updatedAt = Date.now();
   await db.put('songs', JSON.parse(JSON.stringify(song)));
   const i = S.songs.findIndex(s => s.id === song.id);
   if (i >= 0) S.songs[i] = song; else S.songs.push(song);
+  if (song.local) { writeSongSoon(song); return; }
   autoPush(song.id, (err, r) => { if (err) window.dispatchEvent(new CustomEvent('palco-cloud', { detail: { error: err.message } })); else if (r && r.sent) window.dispatchEvent(new CustomEvent('palco-cloud', { detail: r })); });
 }
 let saveT = 0;
@@ -120,7 +124,11 @@ export async function decodeSong(song, progress, opts) {
       continue;
     }
     progress && progress(`Preparando “${t.name}” (${i}/${song.tracks.length}) — só na primeira vez…`);
-    const f = await db.get('files', t.fileId);
+    let f = null;
+    if (song.local && t.file) {
+      try { f = { blob: await localfs.readBlob(song.local.dir + '/' + t.file, mimeFor(t.file)) }; }
+      catch (e) { t.error = 'arquivo não encontrado na pasta'; continue; }
+    } else f = await db.get('files', t.fileId);
     if (!f) { t.error = 'arquivo ausente'; continue; }
     try {
       const d = await engine.decodeBlob(f.blob, S.settings.forceMono);

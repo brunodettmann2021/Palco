@@ -147,7 +147,7 @@ async function doPush(songIds, onProgress, removeIds) {
     };
     for (const id of songIds) {
       const song = await db.get('songs', id);
-      if (!song) continue;
+      if (!song || song.local) continue;
       const filesMeta = [];
       for (const t of song.tracks || []) {
         const f = await db.get('files', t.fileId);
@@ -260,6 +260,7 @@ export async function pullSetlists(head) {
 const pending = new Set();
 let autoT = 0;
 export function autoPush(songId, onDone) {
+  if (songId === '__repertorios__') import('./folders.js').then(m => m.saveSetlistsSoon()).catch(() => {});
   const c = getCfg();
   if (!c.auto) return;
   pending.add(songId);

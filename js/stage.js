@@ -6,6 +6,7 @@ import { TextView } from './textview.js';
 import { transposeKey } from './chords.js';
 import { fmtTime } from './lyrics.js';
 import { APP_NAME } from './config.js';
+import * as reaper from './reaper.js';
 import { togglePlay, nextPart, prevPart, showSong, updateNextSong, startSync, markLine, endSync, saveSettingsSoon } from './player.js';
 
 const btn = (label, onclick, cls, title) => h('button' + (cls ? '.' + cls : ''), { onclick, title: title || '' }, label);
@@ -19,6 +20,7 @@ export function renderSetlists() {
   const sl = S.setlistOpen && S.setlists.find(s => s.id === S.setlistOpen);
   if (!sl) {
     root.append(h('div.view-head', h('h2', 'Repertórios'), h('div.row-wrap',
+      btn('🎛 REAPER', () => reaper.dialog(), 'sm'),
       btn('⚡ Preparar todas', () => prepareSongs(S.songs.map(x => x.id), 'Preparando'), 'sm'),
       btn('+ Novo repertório', newSetlist, 'primary'))));
     if (!S.setlists.length) root.append(h('p.muted', 'Crie um repertório (ex.: “Casamento sábado”) e adicione as músicas na ordem do show.'));
@@ -162,6 +164,7 @@ export function openStage() {
   st.clock.textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 export function closeStage() {
+  if (reaper.R.on) reaper.stop();
   S.stage = false;
   $('#stage').hidden = true;
   document.body.classList.remove('in-stage');
@@ -183,6 +186,18 @@ export function stageRefresh(onlyInfo) {
   st.info.textContent = [s.key ? 'Tom ' + transposeKey(s.key, p, s.accPref) : (p ? 'Tom ' + (p > 0 ? '+' : '') + p : ''),
     Math.round((s.tempo || 1) * 100) !== 100 ? Math.round((s.tempo || 1) * 100) + '%' : '',
     s.bpm ? Math.round(s.bpm * (s.tempo || 1)) + ' BPM' : '', s.capo ? 'Capo ' + s.capo : ''].filter(Boolean).join(' · ');
+  if (reaper.R.on) {
+    const nr = reaper.neighbor(1), pr = reaper.neighbor(-1);
+    st.next.textContent = nr ? 'Próxima: ' + nr.name : (reaper.R.region ? 'Última região' : 'Fora das regiões — dê play ou vá até uma música no REAPER');
+    st.prevSong.disabled = !pr; st.nextSong.disabled = !nr;
+    st.viewBtn.textContent = { both: 'Letra + cifra', lyrics: 'Só letra', chords: 'Só cifra' }[S.settings.stageView || 'both'];
+    updateSyncBtn();
+    if (!onlyInfo) {
+      tv.setSong(s, S.settings.stageView || 'both');
+      if (s.missing) st.text.replaceChildren(h('div.empty', h('p', 'Sem letra/cifra para “' + s.title + '”.'), h('p.muted', 'Crie a pasta “' + s.title + '” na pasta de músicas, com o PDF da cifra, e toque ↻ Atualizar em Músicas.')));
+    }
+    return;
+  }
   const n = nextInSetlist(1);
   st.next.textContent = n && n.song ? 'Próxima: ' + n.song.title + (n.song.key ? ' (' + transposeKey(n.song.key, n.song.pitch || 0, n.song.accPref) + ')' : '') : (sl ? 'Última música do repertório' : '');
   st.prevSong.disabled = !nextInSetlist(-1);
@@ -193,6 +208,7 @@ export function stageRefresh(onlyInfo) {
 }
 
 export async function goSong(delta) {
+  if (reaper.R.on) return reaper.goRegion(delta);
   const n = nextInSetlist(delta);
   if (!n) { toast(delta > 0 ? 'Fim do repertório.' : 'Início do repertório.'); return false; }
   hideOverlay();

@@ -1,12 +1,12 @@
 // Service worker: guarda o app no aparelho para funcionar sem internet.
 // Ao publicar uma nova versão, aumente o número em CACHE.
-const CACHE = 'palco-v1.2.2';
+const CACHE = 'palco-v1.4.0';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest',
   './css/app.css',
   './js/app.js', './js/config.js', './js/ui.js', './js/db.js', './js/engine.js', './js/engine-core.js', './js/worklet.js',
   './js/songs.js', './js/player.js', './js/stage.js', './js/textview.js', './js/chords.js', './js/lyrics.js',
-  './js/importer.js', './js/demo.js', './js/backup.js', './js/pdfcifra.js', './js/github.js', './js/separar.js', './js/sepworker.js', './js/sepcore.js',
+  './js/importer.js', './js/demo.js', './js/backup.js', './js/pdfcifra.js', './js/github.js', './js/separar.js', './js/sepworker.js', './js/sepcore.js', './js/localfs.js', './js/folders.js', './js/reaper.js',
   './vendor/soundtouch.js', './vendor/fflate.js', './vendor/pdf.min.mjs', './vendor/pdf.worker.min.mjs', './vendor/lame.min.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'
 ];

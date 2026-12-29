@@ -11,6 +11,8 @@ import { renderSetlists, stageTick, goSong, onEnded, onCountBeat, stageScroll, a
 import { transposeKey } from './chords.js';
 import { fmtTime } from './lyrics.js';
 import * as cloud from './github.js';
+import * as localfs from './localfs.js';
+import * as folders from './folders.js';
 
 const btn = (label, onclick, cls, title) => h('button' + (cls ? '.' + cls : ''), { onclick, title: title || '' }, label);
 
@@ -58,7 +60,7 @@ function renderLibrary() {
       btn(h('span', h('b', '✦ Separar por IA'), h('small', 'MP3 → click, bateria+baixo, voz, violão, resto')), aiImportFlow, 'imp'),
       btn(h('span', h('b', '☁ GitHub'), h('small', 'baixar / enviar músicas')), cloudDialog, 'imp'),
       btn(h('span', h('b', '⚡ Preparar todas'), h('small', 'deixa todas abrindo na hora')), async () => { await prepareSongs(S.songs.map(x => x.id), 'Preparando'); renderLibrary(); }, 'imp')),
-    cloudBanner, search, list);
+    localfs.available ? folderBar() : '', cloudBanner, search, list);
   refreshCloudBanner();
   let ready = new Set();
   preparedFiles().then(r => { ready = r; drawList(); }).catch(() => {});
@@ -75,7 +77,73 @@ function renderLibrary() {
   }
   drawList();
 }
+// ---------------- pasta de músicas (app Android / Windows / Chrome do PC) ----------------
+const folderBox = h('div.folder-bar');
+function folderBar() { drawFolderBar(); return folderBox; }
+let folderGen = 0;
+async function drawFolderBar() {
+  const gen = ++folderGen;
+  const hasRoot = await localfs.hasRoot();
+  const ok = hasRoot && await localfs.hasAccess();
+  const rootName = hasRoot ? await localfs.root() : '';
+  if (gen !== folderGen) return;
+  folderBox.innerHTML = '';
+  if (!ok) {
+    const msg = localfs.kind === 'android' ? 'Para ler as músicas das pastas do celular, permita o acesso aos arquivos (Acesso a todos os arquivos → Palco → ligar).'
+      : !hasRoot ? 'Escolha a pasta onde ficam as músicas (uma pasta por música, com o arquivo L e o arquivo R).'
+        : 'Toque para liberar de novo o acesso à pasta “' + rootName + '”.';
+    folderBox.append(h('p', '📁 ' + msg), btn(localfs.kind === 'android' ? 'Permitir acesso aos arquivos' : hasRoot ? 'Liberar acesso' : 'Escolher pasta', async () => {
+      try { const r = await localfs.requestAccess(); if (r) scanFolders(); } catch (e) { if (e.name !== 'AbortError') toast('Erro: ' + e.message); }
+    }, 'primary'));
+    return;
+  }
+  folderBox.append(h('div.folder-path', h('b', '📁 Pasta de músicas'), h('span.muted', rootName)),
+    h('div.row-wrap',
+      btn('↻ Atualizar', () => scanFolders(true), 'primary sm'),
+      localfs.kind === 'android' ? btn('Mudar pasta', changeAndroidRoot, 'sm') : btn('Trocar pasta', async () => { try { if (await localfs.pickRoot()) scanFolders(true); } catch (e) {} }, 'sm'),
+      btn('Como organizar', folderHelp, 'sm')));
+}
+async function changeAndroidRoot() {
+  const cur = await localfs.root();
+  const v = await promptDlg('Pasta de músicas', 'Caminho da pasta no celular (cada música numa subpasta)', cur);
+  if (v == null) return;
+  await localfs.setRoot(v.trim());
+  scanFolders(true);
+}
+function folderHelp() {
+  modal('Como organizar as pastas', (box) => box.append(
+    h('p', 'Dentro da pasta de músicas, crie uma pasta para cada música:'),
+    h('pre.code', 'Palco/\n  Janaina/\n    Janaina L.mp3   → lado esquerdo (fone / click)\n    Janaina R.mp3   → lado direito (mesa / playback)\n    Janaina.pdf     → cifra do Cifra Club\n  Evidencias/\n    ...'),
+    h('p.hint', 'O arquivo do lado esquerdo precisa terminar com L e o do direito com R (ex.: “Janaina L.mp3”, “janaina_R.wav”, ou só “L.mp3” e “R.mp3”). Aceita MP3, WAV, M4A, OGG e FLAC.'),
+    h('p.hint', 'O app cria um “palco.json” em cada pasta com a sincronização da letra, partes, tom e volumes. Copie a pasta inteira para levar a música, já sincronizada, do PC para o celular (e vice-versa). Os repertórios ficam em “_repertorios.json”.'),
+    h('p.hint', 'Colocou ou trocou arquivos? Toque em “↻ Atualizar”.')));
+}
+async function scanFolders(manual) {
+  try {
+    const r = await folders.scan(manual ? busy : () => {});
+    busy(null);
+    if (manual || r.added || r.removed) toast(`${r.total} música${r.total === 1 ? '' : 's'} na pasta` + (r.added ? ` · ${r.added} nova${r.added === 1 ? '' : 's'}` : '') + (r.removed ? ` · ${r.removed} removida${r.removed === 1 ? '' : 's'}` : '') + (r.problems && r.problems.length ? ` · não consegui ler: ${r.problems.join(', ')}` : ''), 5000);
+  } catch (e) { busy(null); if (manual) toast(e.message, 5000); }
+  if (S.view === 'library') renderLibrary();
+  else if (S.view === 'setlists') renderSetlists();
+}
+
 async function songMenu(s) {
+  if (s.local) {
+    const v = await choiceDlg(s.title, 'Pasta: ' + s.local.dir, [
+      { label: 'Abrir', value: 'open', cls: 'primary' },
+      { label: 'Adicionar a um repertório', value: 'set' },
+      { label: 'Exportar (.zip)', value: 'exp' }]);
+    if (v === 'open') openSong(s.id);
+    if (v === 'exp') exportSongs([s.id], s.title);
+    if (v === 'set') {
+      if (!S.setlists.length) { toast('Crie um repertório primeiro (aba Repertórios).'); return; }
+      const id = await choiceDlg('Adicionar a…', null, S.setlists.map(x => ({ label: x.name, value: x.id })));
+      const sl = S.setlists.find(x => x.id === id);
+      if (sl) { sl.songIds.push(s.id); sl.updatedAt = Date.now(); await db.put('setlists', sl); cloud.autoPush('__repertorios__'); toast('Adicionada a “' + sl.name + '”.'); }
+    }
+    return;
+  }
   const v = await choiceDlg(s.title, null, [
     { label: 'Abrir', value: 'open', cls: 'primary' },
     { label: 'Adicionar a um repertório', value: 'set' },
@@ -272,7 +340,7 @@ async function refreshCloudBanner(force) {
   cloudBanner.innerHTML = '';
   if (!news.length && !upd.length) { cloudBanner.hidden = true; return; }
   // aparelho vazio (o navegador apagou os dados?): restaura sozinho do GitHub
-  if (!S.songs.length && news.length && !S.autoRestored) {
+  if (!S.songs.length && news.length && !S.autoRestored && !localfs.isNativeApp) {
     S.autoRestored = true;
     toast('Biblioteca vazia neste aparelho: restaurando suas músicas do GitHub…', 5000);
     cloudPull(news.map(x => x.id));
@@ -399,6 +467,12 @@ function renderSettings() {
     h('section.box', h('h3', 'Pedal Bluetooth / teclado'),
       h('p.hint', 'Pedais de virar página costumam enviar PageUp/PageDown ou setas. Toque em “Definir” e aperte o pedal.'),
       keys, btn('Restaurar teclas padrão', () => { st.keymap = JSON.parse(JSON.stringify(DEFAULT_KEYMAP)); save(); drawKeys(); }, 'sm')),
+    localfs.available ? h('section.box', h('h3', 'Pasta de músicas'),
+      h('p.hint', 'Cada música é uma pasta com o arquivo L (lado esquerdo: fone/click) e o arquivo R (lado direito: mesa/playback), mais o PDF da cifra. O áudio é lido direto da pasta, sem baixar nada.'),
+      h('div.row-wrap', btn('Abrir Músicas', () => go('library'), 'sm'), btn('Como organizar', folderHelp, 'sm'))) : '',
+    h('section.box', h('h3', 'REAPER'),
+      h('p.hint', 'O Palco segue o projeto do REAPER: cada região é uma música, com a letra/cifra sincronizada no Modo Palco.'),
+      btn('🎛 Modo REAPER', () => import('./reaper.js').then(m => m.dialog()), 'primary')),
     ghSection(),
     h('section.box', h('h3', 'Backup e armazenamento'),
       h('p', storageInfo),
@@ -562,9 +636,22 @@ async function boot() {
   go('library');
   window.addEventListener('palco-cloud', (e) => { if (e.detail && e.detail.error) toast('GitHub: ' + e.detail.error, 5000); else { toast('☁ Salvo no GitHub'); cloudState = null; } });
   requestAnimationFrame(loop);
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  if (localfs.available) {
+    scanFolders(false);
+    // voltou das configurações do Android (permissão) ou de outro app: relê a pasta
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !engine.playing && !S.stage) scanFolders(false); });
+  }
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !localfs.isNativeApp) {
     navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW', err));
   }
   window.__palco = { S, engine, go, openSong, createDemo };
+  // botão Voltar do Android
+  window.__palcoBack = () => {
+    const m = $('#modal');
+    if (m && !m.hidden) { const x = m.querySelector('.modal-head button'); if (x) x.click(); return 'ok'; }
+    if (S.stage) { closeStage(); return 'ok'; }
+    if (S.view !== 'library') { go('library'); return 'ok'; }
+    return 'exit';
+  };
 }
 boot();

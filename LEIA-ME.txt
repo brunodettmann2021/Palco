@@ -33,6 +33,18 @@ linha  const CACHE = 'palco-v1.2.0'  (ex.: 'palco-v1.2.1'). Abra o app 2 vezes p
 Suas músicas NÃO são apagadas ao atualizar (ficam no aparelho, não no site).
 
 -------------------------------------------------------------
+NOVIDADES DA 1.3.0 — APP DE ANDROID E PROGRAMA DE WINDOWS
+- O mesmo Palco (Modo Palco, letra/cifra sincronizada, repertórios), agora
+  lendo as músicas direto de PASTAS do celular ou do PC. Nada de baixar de novo.
+- Uma pasta por música:  Palco/Janaina/Janaina L.mp3 (lado esquerdo: fone/click)
+                         Palco/Janaina/Janaina R.mp3 (lado direito: mesa)
+                         Palco/Janaina/Janaina.pdf   (cifra do Cifra Club)
+- O app grava palco.json em cada pasta (sincronização, partes, tom, volumes)
+  e _repertorios.json na pasta Palco. Copie a pasta Palco inteira entre PC e
+  celular e tudo vai junto.
+- No site, pelo Chrome/Edge do PC, também dá para escolher a pasta
+  (Músicas > Escolher pasta).
+
 NOVIDADES DA 1.2.0 — SEPARAR PISTAS POR IA
 -------------------------------------------------------------
 - Músicas > "✦ Separar por IA": escolha um MP3 (ou WAV/M4A) e o app cria a música com:

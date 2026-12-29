@@ -60,6 +60,7 @@ export class Engine {
   }
   // tempo da música que está sendo OUVIDO agora (segundos)
   get time() {
+    if (this.ext) return this.ext.time();
     const s = this.state;
     if (!this.ctx) return s.t;
     let t = s.t;
@@ -69,13 +70,14 @@ export class Engine {
     }
     return Math.max(0, Math.min(t, s.dur || t));
   }
-  get duration() { return this.state.dur || 0; }
-  get playing() { return this.state.playing || this.state.counting; }
+  get duration() { return this.ext ? this.ext.duration() : (this.state.dur || 0); }
+  get playing() { return this.ext ? this.ext.playing() : (this.state.playing || this.state.counting); }
 
-  async play() { await this.resume(); this.post({ type: 'play' }); this.state.playing = true; }
-  pause() { this.post({ type: 'pause' }); this.state.playing = false; this.state.counting = false; }
-  async countIn(beats, bpm) { await this.resume(); this.post({ type: 'countin', beats, bpm }); this.state.counting = true; }
-  seek(t) { this.post({ type: 'seek', t }); this.state.t = t; this.stampCtx = this.ctx ? this.ctx.currentTime : 0; }
+  // ext: relógio externo (ex.: REAPER). Quando ligado, tocar/pausar/posição vão para ele.
+  async play() { if (this.ext) return this.ext.play(); await this.resume(); this.post({ type: 'play' }); this.state.playing = true; }
+  pause() { if (this.ext) return this.ext.pause(); this.post({ type: 'pause' }); this.state.playing = false; this.state.counting = false; }
+  async countIn(beats, bpm) { if (this.ext) return this.ext.play(); await this.resume(); this.post({ type: 'countin', beats, bpm }); this.state.counting = true; }
+  seek(t) { if (this.ext) return this.ext.seek(t); this.post({ type: 'seek', t }); this.state.t = t; this.stampCtx = this.ctx ? this.ctx.currentTime : 0; }
   setTempo(v) { this.post({ type: 'tempo', value: v }); this.state.tempo = v; }
   setPitch(v) { this.post({ type: 'pitch', value: v }); }
   setTrack(p) { this.post(Object.assign({ type: 'track' }, p)); }
